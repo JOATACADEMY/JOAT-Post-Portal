@@ -225,24 +225,82 @@ document.addEventListener("DOMContentLoaded", async () => {
         viewContent.replaceChildren(note, controls, area);
         render();
     }
-    function showDocument(title, url) {
-        if (!viewer || !viewContent) {
-            window.open(url, "_blank", "noopener,noreferrer");
-            return;
+    async function showDocument(title, url) {
+        if (!viewer || !viewContent || !viewTitle) {
+            throw new Error("The in-app PDF viewer is unavailable.");
         }
 
         viewTitle.textContent = title;
         viewContent.replaceChildren();
-
-        const frame = document.createElement("iframe");
-        frame.src = url;
-        frame.title = title;
-        frame.style.width = "100%";
-        frame.style.height = "70vh";
-        frame.style.border = "0";
-
-        viewContent.appendChild(frame);
+        if (viewActions) viewActions.replaceChildren();
         viewer.hidden = false;
+
+        const status = document.createElement("p");
+        status.textContent = "Loading PDF…";
+        status.setAttribute("role", "status");
+        viewContent.appendChild(status);
+
+        try {
+            // PDF.js renders pages into canvases instead of relying on the
+            // phone's built-in PDF iframe, which can show a blank page.
+            const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");
+            pdfjs.GlobalWorkerOptions.workerSrc =
+                "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+
+            const response = await fetch(url, { credentials: "omit" });
+            if (!response.ok) throw new Error(`PDF download failed (${response.status}).`);
+            const bytes = await response.arrayBuffer();
+            const pdf = await pdfjs.getDocument({ data: bytes }).promise;
+
+            let pageNumber = 1;
+            let scale = 1.15;
+            const toolbar = document.createElement("div");
+            toolbar.className = "pdf-toolbar";
+            const previous = createButton("Previous", () => { pageNumber = Math.max(1, pageNumber - 1); renderPage(); });
+            const next = createButton("Next", () => { pageNumber = Math.min(pdf.numPages, pageNumber + 1); renderPage(); });
+            const zoomOut = createButton("−", () => { scale = Math.max(.5, scale - .15); renderPage(); });
+            const zoomIn = createButton("+", () => { scale = Math.min(3, scale + .15); renderPage(); });
+            const pageLabel = document.createElement("span");
+            pageLabel.className = "pdf-page-label";
+            const canvas = document.createElement("canvas");
+            canvas.className = "pdf-page-canvas";
+            canvas.setAttribute("aria-label", "PDF page");
+            const stage = document.createElement("div");
+            stage.className = "pdf-page-stage";
+            stage.appendChild(canvas);
+            toolbar.append(previous, pageLabel, next, zoomOut, zoomIn);
+            viewContent.replaceChildren(toolbar, stage);
+
+            async function renderPage() {
+                const page = await pdf.getPage(pageNumber);
+                const viewport = page.getViewport({ scale });
+                const context = canvas.getContext("2d", { alpha: false });
+                const ratio = Math.min(window.devicePixelRatio || 1, 2);
+                canvas.width = Math.floor(viewport.width * ratio);
+                canvas.height = Math.floor(viewport.height * ratio);
+                canvas.style.width = `${Math.floor(viewport.width)}px`;
+                canvas.style.height = `${Math.floor(viewport.height)}px`;
+                await page.render({ canvasContext: context, viewport,
+                    transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0] }).promise;
+                pageLabel.textContent = `Page ${pageNumber} of ${pdf.numPages}`;
+                previous.disabled = pageNumber <= 1;
+                next.disabled = pageNumber >= pdf.numPages;
+            }
+            await renderPage();
+        } catch (error) {
+            viewContent.replaceChildren();
+            const message = document.createElement("p");
+            message.className = "pdf-error";
+            message.textContent = `This PDF could not be displayed inside the portal. ${error.message || "Please check your connection and try again."}`;
+            const download = createButton("Download PDF", () => {
+                const link = document.createElement("a");
+                link.href = url; link.download = title || "document.pdf";
+                document.body.appendChild(link); link.click(); link.remove();
+            });
+            viewContent.append(message, download);
+            // Keep the viewer visible so the user can read the explanation
+            // and use the fallback download action.
+        }
     }
 
     document.getElementById("closeview")
@@ -953,6 +1011,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     // ----------------------------------------
 
     const passwordForm = document.getElementById("password");
+    const showUpdatePassword = document.getElementById("showUpdatePassword");
+    showUpdatePassword?.addEventListener("change", () => {
+        [passwordForm?.elements.old, passwordForm?.elements.password,
+         passwordForm?.elements.confirm].filter(Boolean).forEach(input => {
+            input.type = showUpdatePassword.checked ? "text" : "password";
+        });
+    });
     passwordForm?.addEventListener("submit", async event => {
         event.preventDefault();
         const currentPassword = passwordForm.elements.old.value;

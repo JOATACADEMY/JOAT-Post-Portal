@@ -18,6 +18,7 @@
   const previous = document.getElementById("learningprev");
   const next = document.getElementById("learningnext");
   const refresh = document.getElementById("learningrefresh");
+  const soundButton = document.getElementById("learningSound");
 
   let lessons = [];
   let visibleLessons = [];
@@ -113,8 +114,13 @@
     const lesson = lessons[index];
     title.textContent = lesson.title;
     description.textContent = `Lesson ${index + 1} of ${lessons.length}`;
-    player.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(lesson.id)}?autoplay=1&mute=1&playsinline=1&rel=0`;
+    const origin = encodeURIComponent(window.location.origin);
+    player.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(lesson.id)}?autoplay=1&playsinline=1&controls=1&rel=0&enablejsapi=1&origin=${origin}`;
     player.title = lesson.title;
+    if (soundButton) {
+      soundButton.disabled = false;
+      soundButton.textContent = "Enable Sound";
+    }
     renderList();
     previous.disabled = index <= 0;
     next.disabled = index >= lessons.length - 1;
@@ -187,6 +193,28 @@
       refresh.disabled = false;
     }
   }
+
+  soundButton?.addEventListener("click", () => {
+    if (!player?.contentWindow || currentIndex < 0) return;
+    // YouTube IFrame Player API command: explicitly unmute and restore audible volume.
+    player.contentWindow.postMessage(JSON.stringify({
+      event: "command",
+      func: "unMute",
+      args: []
+    }), "https://www.youtube-nocookie.com");
+    player.contentWindow.postMessage(JSON.stringify({
+      event: "command",
+      func: "setVolume",
+      args: [100]
+    }), "https://www.youtube-nocookie.com");
+    player.contentWindow.postMessage(JSON.stringify({
+      event: "command",
+      func: "playVideo",
+      args: []
+    }), "https://www.youtube-nocookie.com");
+    soundButton.textContent = "Sound Enabled";
+    soundButton.disabled = true;
+  });
 
   previous?.addEventListener("click", () => playLesson(currentIndex - 1));
   next?.addEventListener("click", () => playLesson(currentIndex + 1));

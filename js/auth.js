@@ -10,7 +10,7 @@ const SUPABASE_PUBLISHABLE_KEY =
 const AUTH_ENDPOINT =
   `${SUPABASE_URL}/functions/v1/joat-auth`;
 
-const SESSION_DURATION_MS = 8 * 60 * 60 * 1000;
+const SESSION_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
 
 // ----------------------------------------
 // AUTHENTICATION REQUEST

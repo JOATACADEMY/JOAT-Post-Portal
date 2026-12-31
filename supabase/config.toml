@@ -1,0 +1,10 @@
+project_id = "vuyzyccmfywigxwbznjx"
+
+# JOAT Post Portal uses its own opaque bearer-token sessions.
+# The Edge Functions validate these tokens against portal_sessions.
+# Supabase's gateway JWT check must not expect Supabase Auth JWTs.
+[functions.joat-auth]
+verify_jwt = false
+
+[functions.joat-documents]
+verify_jwt = false

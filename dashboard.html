@@ -294,19 +294,24 @@
 
           <label>
             Current Password
-            <input type="password" name="old" required>
+            <input type="password" name="old" autocomplete="current-password" required>
           </label>
 
           <label>
             New Password
-            <input type="password" name="password"
+            <input type="password" name="password" autocomplete="new-password"
                    minlength="10" required>
           </label>
 
           <label>
             Confirm New Password
-            <input type="password" name="confirm"
+            <input type="password" name="confirm" autocomplete="new-password"
                    minlength="10" required>
+          </label>
+
+          <label class="check password-visibility">
+            <input type="checkbox" id="showUpdatePassword">
+            <span>Show Password</span>
           </label>
 
           <div class="form-actions">
@@ -403,9 +408,9 @@
 
   </main>
 
-  <script src="js/app.js?v=6"></script>
+  <script src="js/app.js?v=7"></script>
   <script src="js/xlsx.full.min.js?v=1"></script>
-<script src="js/dashboard.js?v=8"></script>
+<script src="js/dashboard.js?v=9"></script>
 
 </body>
 </html>

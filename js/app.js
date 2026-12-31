@@ -19,17 +19,33 @@ window.JOAT = (() => {
     const SESSION_KEY = "joat_session";
     const EXPIRY_KEY = "joat_session_expiry";
 
+    function sessionStore() {
+        return typeof localStorage !== "undefined" ? localStorage : sessionStorage;
+    }
+
     // ----------------------------------------
     // SESSION MANAGEMENT
     // ----------------------------------------
 
     function getToken() {
-        return sessionStorage.getItem(SESSION_KEY) || "";
+        const saved = sessionStore().getItem(SESSION_KEY);
+        if (saved) return saved;
+        // Preserve a currently logged-in session when upgrading this portal.
+        const legacy = sessionStorage.getItem(SESSION_KEY);
+        const legacyExpiry = sessionStorage.getItem(EXPIRY_KEY);
+        if (legacy && legacyExpiry) {
+            sessionStore().setItem(SESSION_KEY, legacy);
+            sessionStore().setItem(EXPIRY_KEY, legacyExpiry);
+            sessionStorage.removeItem(SESSION_KEY);
+            sessionStorage.removeItem(EXPIRY_KEY);
+            return legacy;
+        }
+        return "";
     }
 
     function clearSession() {
-        sessionStorage.removeItem(SESSION_KEY);
-        sessionStorage.removeItem(EXPIRY_KEY);
+        sessionStore().removeItem(SESSION_KEY);
+        sessionStore().removeItem(EXPIRY_KEY);
     }
 
     function normaliseExpiry(expiresAt) {
@@ -85,9 +101,9 @@ window.JOAT = (() => {
             );
         }
 
-        sessionStorage.setItem(SESSION_KEY, token);
+        sessionStore().setItem(SESSION_KEY, token);
 
-        sessionStorage.setItem(
+        sessionStore().setItem(
             EXPIRY_KEY,
             String(expiry)
         );
@@ -96,7 +112,7 @@ window.JOAT = (() => {
     function sessionExpired() {
 
         const storedExpiry =
-            sessionStorage.getItem(EXPIRY_KEY);
+            sessionStore().getItem(EXPIRY_KEY);
 
         const expiry = normaliseExpiry(storedExpiry);
 

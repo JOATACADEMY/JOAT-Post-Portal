@@ -1,0 +1,20 @@
+JOAT Post Portal — Local Verification Report
+Date: 2026-12-31
+
+PASS — Browser JavaScript syntax checks (app.js, auth.js, dashboard.js, learning-tv-config.js, learning-tv.js, xlsx.full.min.js)
+PASS — HTTP 401/403 session clearing and login redirect tests
+PASS — Network failure and HTTP 500 session-preservation tests
+PASS — Valid session response test
+PASS — Supabase config TOML parsing and verify_jwt=false checks
+PASS — SQL migration static checks for core tables, authoritative clock, service-role grants
+PASS — No DROP TABLE or TRUNCATE TABLE in supplied migrations
+PASS — Frontend/backend action wiring checks
+PASS — PDF/XLSX-only upload format alignment checks
+PASS — Public Learning TV login-page markup and script wiring
+PASS — Learning TV sheet configuration, Title/Link parsing hooks, unmuted playback URL, Enable Sound control, and refresh wiring
+PASS — Select All toggle and owner suspend/restore/archive/activity-count wiring
+PASS — TypeScript transpilation syntax checks for both Edge Functions
+PASS — TypeScript no-emit check with Deno/Supabase ambient shim
+
+NOT RUN — Live Supabase SQL execution, Edge Function deployment, remote account/document smoke tests, Google Sheet fetch, and real-device YouTube audio playback.
+These require access to the user's Supabase project and are documented in README.md.
