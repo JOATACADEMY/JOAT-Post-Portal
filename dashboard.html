@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>Dashboard | JOAT Post Portal</title>
+
+  <link rel="stylesheet" href="css/style.css?v=2">
+<link rel="stylesheet" href="css/portal-plus.css"></head>
+
+<body class="dashboard-page">
+
+  <header class="dashboard-header">
+
+    <div class="brand">
+      <img src="assets/logo.png" alt="JOAT Logo" class="dashboard-logo">
+
+      <div>
+        <h1>JOAT Post Portal</h1>
+        <p id="welcome">Document Exchange Dashboard</p>
+      </div>
+    </div>
+
+    <button type="button" id="logout" class="danger">
+      Sign Out
+    </button>
+
+  </header><nav class="portal-nav" aria-label="Portal navigation"><a href="index.html">Home</a><a href="login.html">Login</a><a href="games.html">Learning Activity</a><a href="games.html">All Activity</a><a href="arcade.html">Learning Arcade</a><a href="resources.html">Resource Center</a><a href="register.html">Create Account</a></nav>
+
+  <nav class="dashboard-nav" aria-label="Dashboard navigation">
+
+    <button type="button" data-tab="buckets">
+      Document Buckets
+    </button>
+
+    <button type="button" data-tab="send">
+      Upload &amp; Send
+    </button>
+
+    <button type="button" data-tab="settings">
+      Settings
+    </button>
+
+    <button type="button" data-tab="complaint">
+      Complaints
+    </button>
+
+    <button type="button" id="adminbtn"
+            data-tab="admin" hidden>
+      Owner Dashboard
+    </button>
+
+  </nav>
+
+  <main class="dashboard-main">
+
+    <p id="message" role="status"></p>
+
+    <p id="stats"></p>
+
+    <!-- DOCUMENT BUCKETS -->
+
+    <section id="buckets" class="tab">
+
+      <div class="bucket-panel">
+
+        <div class="panel-heading">
+          <h2>Upload Bucket</h2>
+          <p>Manage your outgoing documents.</p>
+        </div>
+
+        <div class="bar document-toolbar">
+
+          <button type="button" id="selectallout">
+            Select All
+          </button>
+
+          <button type="button" id="deleteout"
+                  class="danger">
+            Delete Selected
+          </button>
+
+          <button type="button" id="clearout">
+            Clear Selection
+          </button>
+
+        </div>
+
+        <div id="out"></div>
+
+      </div>
+
+      <div class="bucket-panel">
+
+        <div class="panel-heading">
+          <h2>Receive Bucket</h2>
+          <p>Manage documents received from other users.</p>
+        </div>
+
+        <p id="capacity"></p>
+
+        <div class="bar document-toolbar">
+
+          <button type="button" id="selectallin">
+            Select All
+          </button>
+
+          <button type="button" id="deletein"
+                  class="danger">
+            Delete Selected
+          </button>
+
+          <button type="button" id="clearin">
+            Clear Selection
+          </button>
+
+          <button type="button" id="refreshbuckets">
+            Refresh Buckets
+          </button>
+
+        </div>
+
+        <div id="in"></div>
+
+      </div>
+
+    </section>
+
+    <!-- UPLOAD AND SEND -->
+
+    <section id="send" class="tab" hidden>
+
+      <div class="form-panel">
+
+        <h2>Upload &amp; Send</h2>
+
+        <p class="muted">
+          Send PDF and Excel documents to recipients.
+        </p>
+
+        <form id="upload">
+
+          <label>
+            Document Type
+
+            <select name="type">
+
+              <option value="attendance">
+                Attendance sheet (Excel)
+              </option>
+
+              <option value="assessment">
+                Assessment sheet (Excel)
+              </option>
+
+              <option value="behaviour">
+                Behaviour sheet (Excel)
+              </option>
+
+              <option value="question">
+                Examination questions (PDF)
+              </option>
+
+              <option value="prepared">
+                Prepared examination (PDF)
+              </option>
+
+              <option value="marked">
+                Marked scripts (PDF)
+              </option>
+
+              <option value="report">
+                Student report cards (PDF)
+              </option>
+
+            </select>
+          </label>
+
+          <label>
+            Import Recipient List (Excel .xlsx)
+
+            <input id="listfile" type="file"
+                   accept=".xlsx">
+          </label>
+
+          <div class="form-actions">
+            <button type="button" id="importlist">
+              Import Recipient List
+            </button>
+          </div>
+
+          <label>
+            Recipient Reference IDs (one per line)
+
+            <textarea name="targets" required></textarea>
+          </label>
+
+          <label>
+            Select Documents
+
+            <input name="files" type="file"
+                   accept=".pdf,.xlsx"
+                   multiple required>
+          </label>
+
+          <details class="sending-guide">
+
+            <summary>Document Sending Guidelines</summary>
+
+            <div>
+              <ul>
+
+                <li>Maximum 10 MB per document.</li>
+
+                <li>Maximum 20 MB per batch.</li>
+
+                <li>Recipient lists may be up to 10 MB.</li>
+
+                <li>Maximum 30 recipients per batch.</li>
+
+                <li>
+                  For marked scripts and report cards,
+                  select one PDF per recipient in the
+                  same order as the recipient IDs.
+                </li>
+
+                <li>
+                  For other document types, every selected
+                  file is delivered to each recipient.
+                </li>
+
+                <li>
+                  Completed examination PDFs can be returned
+                  to the original sender.
+                </li>
+
+                <li>
+                  Documents expire 48 hours after sending.
+                </li>
+
+              </ul>
+            </div>
+
+          </details>
+
+          <div class="form-actions">
+
+            <button type="button" id="preview">
+              Preview Matching
+            </button>
+
+          </div>
+
+          <div id="mapping"></div>
+
+          <label class="check">
+
+            <input type="checkbox"
+                   name="confirmed" required>
+
+            I confirm the recipient and document matching.
+
+          </label>
+
+          <div class="form-actions">
+
+            <button type="submit">
+              Send Documents
+            </button>
+
+            <button type="reset" class="clear-form">
+              Clear Form
+            </button>
+
+          </div>
+
+        </form>
+
+      </div>
+
+    </section>
+
+    <!-- SETTINGS -->
+
+    <section id="settings" class="tab" hidden>
+
+      <div class="form-panel">
+
+        <h2>Account Settings</h2>
+
+        <form id="password">
+
+          <label>
+            Current Password
+            <input type="password" name="old" required>
+          </label>
+
+          <label>
+            New Password
+            <input type="password" name="password"
+                   minlength="10" required>
+          </label>
+
+          <label>
+            Confirm New Password
+            <input type="password" name="confirm"
+                   minlength="10" required>
+          </label>
+
+          <div class="form-actions">
+
+            <button type="submit">
+              Update Password
+            </button>
+
+            <button type="reset" class="clear-form">
+              Clear Form
+            </button>
+
+          </div>
+
+        </form>
+
+      </div>
+
+    </section>
+
+    <!-- COMPLAINTS -->
+
+    <section id="complaint" class="tab" hidden>
+
+      <div class="form-panel">
+
+        <h2>Complaints</h2>
+
+        <form id="complaintform">
+
+          <label>
+            Complaint
+
+            <textarea name="message"
+                      maxlength="2000"
+                      required></textarea>
+          </label>
+
+          <div class="form-actions">
+
+            <button type="submit">
+              Submit Complaint
+            </button>
+
+            <button type="reset" class="clear-form">
+              Clear Form
+            </button>
+
+          </div>
+
+        </form>
+
+        <div id="complaints"></div>
+
+      </div>
+
+    </section>
+
+    <!-- OWNER DASHBOARD -->
+
+    <section id="admin" class="tab" hidden>
+
+      <div class="form-panel">
+
+        <h2>Owner Dashboard</h2>
+
+        <div id="admincontent"></div>
+
+      </div>
+
+    </section>
+
+    <!-- DOCUMENT VIEWER -->
+
+    <section id="viewer" class="document-viewer" hidden>
+
+      <div class="viewer-toolbar">
+
+        <h2 id="viewtitle">
+          Document Viewer
+        </h2>
+
+        <button type="button" id="closeview">
+          Close Viewer
+        </button>
+
+      </div>
+
+      <div id="viewcontent"></div>
+
+      <div id="viewactions" class="form-actions"></div>
+
+    </section>
+
+  </main>
+
+  <script src="js/app.js?v=6"></script>
+  <script src="js/xlsx.full.min.js?v=1"></script>
+<script src="js/dashboard.js?v=8"></script>
+
+</body>
+</html>

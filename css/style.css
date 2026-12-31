@@ -1,0 +1,74 @@
+*{box-sizing:border-box}body{margin:0;background:#f1f5f9;color:#18283b;font:16px system-ui,sans-serif}header{background:#12325b;color:white;padding:24px max(5vw,20px)}h1{font-size:clamp(24px,4vw,38px);margin:0}header p{margin:6px 0}main{max-width:1100px;margin:auto;padding:20px}section,form,.panel{background:white;border:1px solid #d5dfeb;border-radius:12px;padding:20px;margin:12px 0}section section{padding:16px}label{display:block;font-weight:600;margin:12px 0}input,textarea,select{display:block;width:100%;padding:10px;border:1px solid #9baec2;border-radius:6px;font:inherit;margin-top:5px}textarea{min-height:90px}.check{display:flex;gap:10px;align-items:start;font-weight:400}.check input{width:auto}button{background:#164b83;color:white;border:0;border-radius:7px;padding:10px 15px;font:600 14px system-ui;cursor:pointer;margin:3px}button:hover{background:#0e355e}button:disabled{opacity:.5;cursor:wait}.bar,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.doc{padding:12px;border:1px solid #d5dfeb;border-radius:8px;margin:8px 0;cursor:pointer}.muted{color:#52667c;font-size:14px}.danger{background:#a32332}#message:not(:empty){padding:12px;background:#fff1cc;border-radius:8px;white-space:pre-wrap}#auth{display:grid;grid-template-columns:1fr 1fr;gap:14px}#auth h2{grid-column:1/-1}#auth[hidden],[hidden]{display:none!important}iframe{width:100%;height:65vh;border:1px solid #ccc}table{border-collapse:collapse;width:100%;overflow:auto;display:block}td,th{border:1px solid #cbd5e1;padding:6px;min-width:75px}td[contenteditable]{background:#fffdf1}#stats{padding:12px;background:#e8f0fa;border-radius:8px;margin:12px 0}@media(max-width:650px){#auth{grid-template-columns:1fr}main{padding:10px}section,form{padding:12px}}
+
+.password-toggle{background:transparent;color:#164b83;border:1px solid #9baec2;font-size:13px;padding:6px 10px;margin:5px 0}.password-toggle:hover{background:#e8f0fa;color:#12325b}
+
+.clear-form,.clear-selection{background:#eef2f7;color:#24364b;border:1px solid #aebdce}.clear-form:hover,.clear-selection:hover{background:#dce6f1;color:#12325b}
+.exam-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}.exam-stage{position:relative;width:100%;max-width:900px;margin:auto;box-shadow:0 1px 8px #aab4c0;background:white}.exam-stage img{display:block;width:100%;height:auto}.exam-layer{position:absolute;inset:0;cursor:crosshair}.exam-answer{position:absolute;width:35%;min-height:2em;resize:none;overflow:hidden;background:rgba(255,255,255,.88);border:1px dashed #4777a9;border-radius:2px;padding:2px;margin:0;font:clamp(10px,1.4vw,16px)/1.25 Arial,sans-serif;color:#111;cursor:text;box-sizing:border-box}.exam-answer:focus{outline:2px solid #164b83;background:white}#viewactions{display:flex;flex-wrap:wrap;gap:4px}
+.exam-stage{container-type:inline-size}.exam-answer{font-size:var(--answer-font,12px);line-height:1.25;min-height:1.5em}
+.exam-field{position:absolute;margin:0;padding:0;border:1px solid #4777a9;border-radius:1px;background:rgba(255,255,255,.9);font-size:var(--answer-font,12px);min-width:0;min-height:0;cursor:text}.exam-field[type=checkbox]{cursor:pointer;accent-color:#164b83}.received-item{border-top:1px solid #d5dfeb;padding:8px 0}.received-item p{margin:4px 0}
+
+.exam-field[type=radio]{cursor:pointer;accent-color:#164b83;width:auto;aspect-ratio:1;border-radius:50%}.exam-field[type=checkbox]{width:auto}
+
+.sending-guide{border:1px solid #cbd8e7;border-radius:8px;background:#f5f8fc;margin:16px 0;color:#24364b}.sending-guide summary{cursor:pointer;padding:12px 14px;font-weight:600}.sending-guide summary:focus-visible{outline:2px solid #164b83;outline-offset:2px}.guide-hint{font-size:12px;font-weight:400;color:#52667c;margin-left:8px}.sending-guide>div{padding:0 14px 10px}.sending-guide li{margin:6px 0}.viewer-instructions{padding:12px;background:#e8f0fa;border-radius:8px}
+/* JOAT Portal form improvements */
+section { max-width:720px; margin:28px auto; padding:28px; box-shadow:0 5px 20px rgba(18,50,91,.07); }
+section h2 { color:#12325b; margin-top:0; }
+.form-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:20px; }
+.form-actions button { min-width:125px; padding:12px 20px; }
+.clear-form { background:#eef2f7; color:#24364b; border:1px solid #aebdce; }
+.clear-form:hover { background:#dce6f1; color:#12325b; }
+.agreement { padding:15px; margin:16px 0; background:#f5f8fc; border:1px solid #cbd8e7; border-left:4px solid #164b83; border-radius:8px; }
+.agreement p { line-height:1.6; }
+input:focus { outline:2px solid #8bb8e5; border-color:#164b83; }
+@media(max-width:600px) { section { margin:12px auto; padding:18px; } .form-actions button { flex:1; } }
+
+.dashboard-header{display:flex;align-items:center;justify-content:space-between;gap:12px}.dashboard-header .brand{display:flex;align-items:center;gap:12px}.dashboard-header #logout{margin-left:auto;flex-shrink:0}
+
+
+/* Document exchange and dashboard feedback */
+.document-card{background:#fff;border:1px solid #d5dfeb;border-radius:10px;padding:14px;margin:10px 0;box-shadow:0 2px 8px rgba(18,50,91,.04)}
+.document-card h3{margin:4px 0 8px;color:#12325b;overflow-wrap:anywhere}
+.document-card p{overflow-wrap:anywhere;line-height:1.5}
+#message[data-type="success"]{background:#e8f7ed;color:#14532d;border:1px solid #b7e4c7}
+#message[data-type="error"]{background:#fff0f0;color:#8b1e2d;border:1px solid #f0c2c7}
+#message[data-type="info"]{background:#e8f0fa;color:#12325b}
+.dashboard-nav button.active{background:#0e355e;box-shadow:inset 0 -3px 0 #8bb8e5}
+.document-toolbar{justify-content:flex-start}
+
+/* Editable workbook preview */
+.excel-edit-grid { border-collapse: collapse; }
+.excel-edit-grid td, .excel-edit-grid th { border: 1px solid #bbb; padding: 2px; }
+.excel-edit-grid input { min-width: 110px; width: 100%; box-sizing: border-box; }
+
+
+/* Public JOAT Learning TV on the login page */
+.login-learning-tv { max-width: 1100px; }
+.login-learning-tv h2 { margin: 0 0 6px; }
+.learning-tv-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.learning-tv-heading p { margin:4px 0; }
+.learning-status { padding:9px 12px; border-radius:7px; background:#e8f0fa; color:#12325b; }
+.learning-status[data-type="error"] { background:#fff0f0; color:#8b1e2d; }
+.learning-status[data-type="success"] { background:#e8f7ed; color:#14532d; }
+.learning-tv-layout { display:grid; grid-template-columns:minmax(0, 2fr) minmax(230px, 1fr); gap:18px; align-items:start; }
+.learning-player-frame { position:relative; width:100%; aspect-ratio:16/9; background:#0b1726; border-radius:9px; overflow:hidden; }
+.learning-player-frame iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+.learning-player-column h3 { margin:12px 0 4px; color:#12325b; overflow-wrap:anywhere; }
+.learning-player-column p { margin:4px 0 10px; }
+.learning-controls { display:flex; gap:8px; flex-wrap:wrap; }
+.learning-playlist { min-width:0; padding:12px; border:1px solid #d5dfeb; border-radius:9px; background:#f8fafc; }
+.learning-playlist label { margin-top:0; }
+.learning-playlist input { background:#fff; }
+.learning-list { display:grid; gap:6px; max-height:430px; overflow:auto; margin-top:10px; }
+.learning-lesson { display:block; width:100%; margin:0; padding:10px 12px; text-align:left; white-space:normal; overflow-wrap:anywhere; background:#fff; color:#18324d; border:1px solid #d5dfeb; }
+.learning-lesson:hover, .learning-lesson[aria-current="true"] { background:#e8f0fa; color:#12325b; border-color:#7da3cc; }
+@media(max-width:760px) { .learning-tv-layout { grid-template-columns:1fr; } .learning-list { max-height:280px; } }
+
+
+/* JOAT brand identity */
+.site-header{display:flex;align-items:center;min-height:112px}
+.site-brand{display:flex;align-items:center;gap:16px}
+.site-logo{display:block;width:88px;height:88px;object-fit:contain;border-radius:12px;background:#fff}
+.dashboard-logo{display:block;width:64px;height:64px;object-fit:contain;border-radius:10px;background:#fff;flex-shrink:0}
+@media(max-width:600px){.site-header{padding:16px 18px}.site-logo{width:66px;height:66px}.site-brand{gap:12px}}
+
+.learning-games-link a{display:inline-block;background:#174ea6;color:white;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600}

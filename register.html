@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Register | JOAT Post Portal</title>
+<link rel="stylesheet" href="css/style.css?v=2">
+<link rel="stylesheet" href="css/portal-plus.css"></head>
+<body>
+
+<header class="site-header">
+    <div class="site-brand">
+        <img src="assets/logo.png" alt="JOAT Logo" class="site-logo">
+        <div><h1>JOAT Post Portal</h1><p>Document Exchange Portal</p></div>
+    </div>
+</header><nav class="portal-nav" aria-label="Portal navigation"><a href="index.html">Home</a><a href="login.html">Login</a><a href="games.html">Learning Activity</a><a href="games.html">All Activity</a><a href="arcade.html">Learning Arcade</a><a href="resources.html">Resource Center</a><a href="register.html">Create Account</a></nav>
+
+<main>
+<section>
+    <h2>Create Account</h2>
+    <p class="muted">Register to access the JOAT document exchange portal.</p>
+
+    <form id="register" method="post">
+
+        <label>Account Name
+            <input name="name" required autocomplete="name">
+        </label>
+
+        <label>Permanent Reference ID
+            <input name="ref" required autocomplete="username">
+        </label>
+
+        <label>Password
+            <input type="password" id="password" name="password"
+                   required minlength="10" autocomplete="new-password">
+        </label>
+
+        <label>Confirm Password
+            <input type="password" id="confirm" name="confirm"
+                   required minlength="10" autocomplete="new-password">
+        </label>
+
+        <label class="check">
+            <input type="checkbox" id="showPassword">
+            Show Password
+        </label>
+
+        <p class="muted">
+            Password must contain at least 10 characters,
+            including uppercase and lowercase letters and a number.
+        </p>
+
+        <div class="agreement">
+            <p><strong>Registration Agreement and Privacy Warning</strong></p>
+            <p>
+                I agree to the portal terms and conditions and understand
+                that the portal is intended for educational use only.
+            </p>
+            <p>
+                <strong>Privacy and Security Notice:</strong>
+                The privacy and security of information transmitted or stored
+                on this portal cannot be guaranteed. Do not upload sensitive,
+                confidential, or personal data.
+            </p>
+        </div>
+
+        <label class="check">
+            <input type="checkbox" name="agree" required>
+            I have read and agree to the terms and privacy warning above.
+        </label>
+
+        <div class="form-actions">
+            <button type="submit">Create Account</button>
+            <button type="reset" class="clear-form">Clear Form</button>
+        </div>
+
+    </form>
+
+    <p id="message" role="status"></p>
+
+    <p>Already registered? <a href="login.html">Login</a></p>
+    <a href="index.html">Back to Home</a>
+</section>
+</main>
+
+<script>
+const registerPageForm = document.getElementById("register");
+const password = document.getElementById("password");
+const confirmPassword = document.getElementById("confirm");
+const showPassword = document.getElementById("showPassword");
+
+showPassword.addEventListener("change", function () {
+    const type = this.checked ? "text" : "password";
+    password.type = type;
+    confirmPassword.type = type;
+});
+
+registerPageForm.addEventListener("reset", function () {
+    password.type = "password";
+    confirmPassword.type = "password";
+    document.getElementById("message").textContent = "";
+});
+</script>
+
+<script src="js/app.js?v=6"></script>
+<script src="js/auth.js?v=6"></script>
+
+</body>
+</html>

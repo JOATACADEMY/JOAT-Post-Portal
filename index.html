@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JOAT Post Portal</title>
+<link rel="stylesheet" href="css/style.css?v=3">
+<link rel="stylesheet" href="css/portal-plus.css"></head>
+<body>
+<header class="site-header">
+  <div class="site-brand">
+    <img src="assets/logo.png" alt="JOAT Logo" class="site-logo">
+    <div><h1>JOAT Post Portal</h1><p>Document Exchange Portal</p></div>
+  </div>
+</header><nav class="portal-nav" aria-label="Portal navigation"><a href="index.html">Home</a><a href="login.html">Login</a><a href="games.html">Learning Activity</a><a href="games.html">All Activity</a><a href="arcade.html">Learning Arcade</a><a href="resources.html">Resource Center</a><a href="register.html">Create Account</a></nav>
+<main>
+<section id="learningtv" class="login-learning-tv" aria-labelledby="learningtvheading">
+    <div class="learning-tv-heading">
+        <div>
+            <h2 id="learningtvheading">JOAT Learning TV</h2>
+            <p class="muted">Watch learning videos while you are on the portal login page.</p>
+        </div>
+        <button type="button" id="learningrefresh">Refresh Lessons</button>
+    </div>
+
+    <p id="learningstatus" class="learning-status" role="status" aria-live="polite">Loading lessons…</p>
+
+    <div class="learning-tv-layout">
+        <div class="learning-player-column">
+            <div class="learning-player-frame">
+                <iframe id="learningplayer" title="JOAT Learning TV video player"
+                    src="about:blank" allow="autoplay; encrypted-media; picture-in-picture; web-share"
+                    referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+            </div>
+            <h3 id="learningtitle">Preparing your first lesson…</h3>
+            <p id="learningdescription" class="muted">The first available lesson will play automatically when supported by your browser.</p>
+            <div class="learning-controls">
+                <button type="button" id="learningprev" disabled>Previous</button>
+                <button type="button" id="learningnext" disabled>Next</button>
+            </div>
+        </div>
+
+        <aside class="learning-playlist" aria-label="Learning video playlist">
+            <label for="learningsearch">Find a lesson</label>
+            <input id="learningsearch" type="search" placeholder="Search lessons…" autocomplete="off">
+            <div id="learninglist" class="learning-list">
+                <p class="muted">Loading lessons…</p>
+            </div>
+        </aside>
+    </div>
+</section>
+<section class="learning-games-link" aria-label="Learning games">
+  <h2>JOAT Learning Games</h2>
+  <p>Play maths, memory, racing, snake, jump and British English sound games. No sign-in required.</p>
+  <a href="games.html">Play Learning Games</a>
+</section>
+<section>
+  <h2>Welcome to JOAT Post Portal</h2>
+  <p>Send, receive and manage your documents in one place.</p>
+  <a href="login.html"><button type="button">Login</button></a>
+  <a href="register.html"><button type="button">Create Account</button></a>
+</section>
+</main>
+<script src="js/learning-tv-config.js?v=1"></script>
+<script src="js/learning-tv.js?v=1"></script>
+</body>
+</html>
