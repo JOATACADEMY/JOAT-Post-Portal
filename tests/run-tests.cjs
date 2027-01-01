@@ -113,6 +113,13 @@ async function main() {
   }
   assert.match(dashboard, /app\.auth\("change-password"/);
   assert.match(documentsFunction, /async function validFileContent/);
+  assert.match(documentsFunction, /if \(type === "question"\) return isHtml\(file\)/);
+  assert.match(documentsFunction, /\["prepared", "marked", "report"\]\.includes\(type\)\) return isPdf\(file\)/);
+  assert.match(documentsFunction, /type === "question"\s*\? "text\/html"/);
+  assert.match(dashboard, /function showHtmlDocument/);
+  assert.match(dashboard, /fileInput\.accept = "\.html,\.htm,text\/html"/);
+  assert.match(read("dashboard.html"), /Examination questions \(HTML\)/);
+  assert.match(read("dashboard.html"), /Prepared examination \(PDF\)/);
   assert.match(authFunction, /can_publish_exams/);
   assert.match(documentsFunction, /format: "JOAT-EXAM-1"/);
   assert.match(documentsFunction, /answers: raw\.answers/);
@@ -161,7 +168,7 @@ async function main() {
   console.log("PASS: valid session response accepted");
   console.log("PASS: custom-token gateway configuration");
   console.log("PASS: database migration prerequisites and non-destructive checks");
-  console.log("PASS: frontend/backend actions and PDF/XLSX format alignment");
+  console.log("PASS: frontend/backend actions and HTML examination-question, PDF prepared-examination and XLSX format alignment");
   console.log("PASS: public Learning TV login-page wiring and playlist configuration");
   console.log("PASS: select-all toggle and owner account management wiring");
   console.log("PASS: JOAT ReportPro HTML examination publishing and JSON answer workflow");

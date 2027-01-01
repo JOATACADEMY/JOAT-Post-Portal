@@ -82,3 +82,7 @@ Owner/admin accounts can publish without this flag. Students can view and submit
 - A student can submit once. A teacher cannot currently reopen or reset an individual submission from the portal interface.
 - The teacher downloads one JSON file per student. ReportPro already accepts multiple JSON files in one import operation.
 - Live operation requires applying the migration and deploying the Edge Function. Local tests cannot verify the remote Supabase database or storage configuration.
+
+## Document exchange file formats
+
+The regular document-exchange dropdown uses these formats: Examination questions are HTML (.html/.htm); Prepared examinations remain PDF; marked scripts and student report cards remain PDF; attendance, assessment and behaviour sheets remain Excel .xlsx. The separate Online Examinations tab also accepts the individual ReportPro-generated HTML papers and collects JSON answers.

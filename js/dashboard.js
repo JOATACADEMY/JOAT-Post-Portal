@@ -502,6 +502,26 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     }
 
+    function showHtmlDocument(title, url) {
+        if (!viewer || !viewContent || !viewTitle) throw new Error("The HTML viewer is unavailable.");
+        viewTitle.textContent = title;
+        viewContent.replaceChildren();
+        if (viewActions) viewActions.replaceChildren();
+        const note = document.createElement("p");
+        note.textContent = "HTML examination preview. The paper is displayed in an isolated frame.";
+        const frame = document.createElement("iframe");
+        frame.title = title || "HTML examination question paper";
+        frame.src = url;
+        frame.setAttribute("sandbox", "allow-scripts");
+        frame.referrerPolicy = "no-referrer";
+        frame.style.width = "100%";
+        frame.style.minHeight = "70vh";
+        frame.style.border = "1px solid #d5dce5";
+        frame.style.background = "#fff";
+        viewContent.append(note, frame);
+        viewer.hidden = false;
+    }
+
     async function showDocument(title, url, delivery = null) {
         if (!viewer || !viewContent || !viewTitle) throw new Error("The in-app PDF viewer is unavailable.");
         viewTitle.textContent = title; viewContent.replaceChildren();
@@ -819,12 +839,14 @@ document.addEventListener("DOMContentLoaded", async () => {
                 });
                 if (!result.url) throw new Error("No document link was returned.");
                 const name = (doc.original_filename || "").toLowerCase();
-                if (name.endsWith(".pdf")) {
+                if (name.endsWith(".html") || name.endsWith(".htm")) {
+                    showHtmlDocument(doc.original_filename, result.url);
+                } else if (name.endsWith(".pdf")) {
                     await showDocument(doc.original_filename, result.url, direction === "incoming" && ["question", "prepared"].includes(doc.document_type) && item.status !== "returned" && other.reference_id ? {id:item.id, reference:other.reference_id} : null);
                 } else if (name.endsWith(".xlsx")) {
                     await showExcelDocument(doc.original_filename, result.url);
                 } else {
-                    throw new Error("Only PDF and XLSX documents can be viewed.");
+                    throw new Error("Only HTML, PDF and XLSX documents can be viewed.");
                 }
             } catch (error) {
                 closeViewer();
@@ -1060,6 +1082,24 @@ document.addEventListener("DOMContentLoaded", async () => {
     // ----------------------------------------
 
     if (uploadForm) {
+        const typeSelect = uploadForm.elements.type;
+        const fileInput = uploadForm.elements.files;
+        const formatHint = document.getElementById("file-format-hint");
+        function updateAcceptedUploadFormat() {
+            const type = typeSelect.value;
+            if (type === "question") {
+                fileInput.accept = ".html,.htm,text/html";
+                if (formatHint) formatHint.textContent = "Examination questions: select HTML files (.html or .htm).";
+            } else if (["attendance", "assessment", "behaviour"].includes(type)) {
+                fileInput.accept = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+                if (formatHint) formatHint.textContent = "Attendance, assessment and behaviour sheets: select Excel .xlsx files.";
+            } else {
+                fileInput.accept = ".pdf,application/pdf";
+                if (formatHint) formatHint.textContent = "Prepared examinations, marked scripts and student report cards: select PDF files.";
+            }
+        }
+        typeSelect.addEventListener("change", updateAcceptedUploadFormat);
+        updateAcceptedUploadFormat();
 
         // Clear the matching preview whenever the form is reset.
         // The browser automatically resets the recipient IDs,
@@ -1121,6 +1161,21 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
 
             const type = uploadForm.elements.type.value;
+            const selectedFiles = Array.from(files);
+            const hasExtension = (file, extensions) => extensions.some(ext => file.name.toLowerCase().endsWith(ext));
+            const correctFormat = type === "question"
+                ? selectedFiles.every(file => hasExtension(file, [".html", ".htm"]))
+                : ["attendance", "assessment", "behaviour"].includes(type)
+                ? selectedFiles.every(file => hasExtension(file, [".xlsx"]))
+                : selectedFiles.every(file => hasExtension(file, [".pdf"]));
+            if (!correctFormat) {
+                app.showMessage(type === "question"
+                    ? "Examination questions must be HTML files (.html or .htm)."
+                    : ["attendance", "assessment", "behaviour"].includes(type)
+                    ? "Select Excel .xlsx files for this document type."
+                    : "Select PDF files for this document type.", "error");
+                return;
+            }
 
             if (
                 (type === "marked" || type === "report") &&

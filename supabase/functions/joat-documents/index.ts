@@ -192,18 +192,30 @@ function isPdf(file: File) {
 
 function isXlsx(file: File) {
   const name = file.name.toLowerCase();
-  if (name.endsWith(".pdf")) return false;
+  if (name.endsWith(".pdf") || name.endsWith(".html") || name.endsWith(".htm")) return false;
   if (name.endsWith(".xlsx")) {
     return !file.type || file.type === XLSX_MIME || file.type === "application/octet-stream";
   }
   return file.type === XLSX_MIME;
 }
 
-function validFile(file: File) {
-  return isPdf(file) || isXlsx(file);
+function isHtml(file: File) {
+  const name = file.name.toLowerCase();
+  if (!name.endsWith(".html") && !name.endsWith(".htm")) return false;
+  return !file.type || file.type === "text/html" || file.type === "application/octet-stream";
 }
 
-async function validFileContent(file: File) {
+function validFile(file: File, type: string) {
+  if (type === "question") return isHtml(file);
+  if (["prepared", "marked", "report"].includes(type)) return isPdf(file);
+  return isXlsx(file);
+}
+
+async function validFileContent(file: File, type: string) {
+  if (type === "question" && isHtml(file)) {
+    const text = (await file.slice(0, 4096).text()).replace(/^\uFEFF/, "").trimStart();
+    return /<(?:!doctype\s+html|html|head|body)\b/i.test(text);
+  }
   const bytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
   if (isPdf(file)) {
     return new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-";
@@ -244,16 +256,22 @@ async function uploadBatch(
     return json({ error: "Select at least one document." }, 400);
   }
 
-  if (files.some((file) => !validFile(file))) {
+  if (files.some((file) => !validFile(file, type))) {
     return json({
-      error: "Only PDF and XLSX documents are accepted.",
+      error: type === "question"
+        ? "Examination questions must be HTML files (.html or .htm)."
+        : ["prepared", "marked", "report"].includes(type)
+        ? "This document category accepts PDF files only."
+        : "This document category accepts XLSX files only.",
     }, 400);
   }
 
-  const contentChecks = await Promise.all(files.map(validFileContent));
+  const contentChecks = await Promise.all(files.map((file) => validFileContent(file, type)));
   if (contentChecks.some((valid) => !valid)) {
     return json({
-      error: "One or more files do not contain valid PDF or XLSX file data.",
+      error: type === "question"
+        ? "One or more examination question files do not contain valid HTML content."
+        : "One or more files do not contain valid PDF or XLSX file data.",
     }, 400);
   }
 
@@ -285,12 +303,16 @@ async function uploadBatch(
   }
 
   if (
-    ["question", "prepared", "marked", "report"].includes(type) &&
+    ["prepared", "marked", "report"].includes(type) &&
     files.some((file) => !isPdf(file))
   ) {
     return json({
       error: "This document category accepts PDF files only.",
     }, 400);
+  }
+
+  if (type === "question" && files.some((file) => !isHtml(file))) {
+    return json({ error: "Examination questions must be HTML files." }, 400);
   }
 
   if (
@@ -379,7 +401,9 @@ async function uploadBatch(
       const path =
         `${accountId}/${batch.id}/${crypto.randomUUID()}-${filename}`;
 
-      const mimeType = isPdf(file) ? "application/pdf" : XLSX_MIME;
+      const mimeType = type === "question"
+        ? "text/html"
+        : isPdf(file) ? "application/pdf" : XLSX_MIME;
 
       const { error: storageError } = await db.storage
         .from(BUCKET)
@@ -924,8 +948,8 @@ async function recallBatch(accountId: string, batchId: string) {
   return json({ success: true });
 }
 
-// Return a received question/prepared PDF to its original sender after
-// the recipient uploads the completed script as a separate marked document.
+// Return a received HTML question paper or PDF prepared examination to its original sender
+// after the recipient uploads the completed script as a separate marked PDF document.
 async function returnDelivery(
   accountId: string,
   deliveryId: string,
@@ -965,7 +989,7 @@ async function returnDelivery(
   }
 
   if (!document || !["question", "prepared"].includes(document.document_type)) {
-    return json({ error: "Only active question or prepared examination documents can be returned." }, 400);
+    return json({ error: "Only active examination question or prepared examination documents can be returned." }, 400);
   }
 
   const { data: batch, error: batchError } = await db
