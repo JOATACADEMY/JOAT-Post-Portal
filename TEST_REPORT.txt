@@ -1,28 +1,20 @@
-JOAT POST PORTAL - LOCAL TEST REPORT
+JOAT Post Portal — Local Verification Report
+Date: 2026-12-31
 
-Online examination integration update
+PASS — Browser JavaScript syntax checks (app.js, auth.js, dashboard.js, learning-tv-config.js, learning-tv.js, xlsx.full.min.js)
+PASS — HTTP 401/403 session clearing and login redirect tests
+PASS — Network failure and HTTP 500 session-preservation tests
+PASS — Valid session response test
+PASS — Supabase config TOML parsing and verify_jwt=false checks
+PASS — SQL migration static checks for core tables, authoritative clock, service-role grants
+PASS — No DROP TABLE or TRUNCATE TABLE in supplied migrations
+PASS — Frontend/backend action wiring checks
+PASS — PDF/XLSX-only upload format alignment checks
+PASS — Public Learning TV login-page markup and script wiring
+PASS — Learning TV sheet configuration, Title/Link parsing hooks, unmuted playback URL, Enable Sound control, and refresh wiring
+PASS — Select All toggle and owner suspend/restore/archive/activity-count wiring
+PASS — TypeScript transpilation syntax checks for both Edge Functions
+PASS — TypeScript no-emit check with Deno/Supabase ambient shim
 
-Verified locally:
-- JavaScript syntax checks pass for the dashboard and existing application scripts.
-- Existing portal automated test suite passes.
-- Portal prepared HTML papers are now one-to-one with recipients.
-- Answer JSON retains the exact original HTML filename and source delivery ID.
-- Backend verifies answer JSON against the active original prepared-paper delivery, exact original filename, exam ID, student ID and issuing teacher.
-- Responsive mobile examination styles added.
-- ReportPro examination_page.py compiles successfully with Python.
-- ReportPro stores each generated student's exact HTML paper filename and validates it when importing JSON answers.
-- ReportPro includes an individual marked PDF script export action.
-
-Not verified in this environment:
-- Live Supabase Edge Function execution after deployment.
-- Cloudflare Pages deployment and browser/device tests on actual phones/tablets.
-- Full PySide6 ReportPro runtime test against the user's local database and desktop environment.
-- Real student/teacher end-to-end delivery using the production Supabase project.
-
-Deployment required:
-1. Publish portal static files to Cloudflare Pages through the existing GitHub workflow.
-2. Deploy the updated joat-documents Supabase Edge Function.
-3. Install the updated examination_page.py module in JOAT ReportPro.
-4. Run a one-teacher/one-student pilot before class-wide use.
-
-No database migration is included or required by these code changes.
+NOT RUN — Live Supabase SQL execution, Edge Function deployment, remote account/document smoke tests, Google Sheet fetch, and real-device YouTube audio playback.
+These require access to the user's Supabase project and are documented in README.md.

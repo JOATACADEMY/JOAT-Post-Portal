@@ -17,7 +17,7 @@
 - Added authenticated password change, retaining the current session while revoking other sessions.
 - Added complaint submission/listing, admin complaint status updates and owner overview endpoints, with server-side owner authorization.
 - Implemented the corresponding dashboard forms and owner dashboard.
-- Implemented XLSX recipient-list import, aligned the upload controls with document-category-specific server validation (PDF, XLSX, HTML and JSON), and made Clear Selection controls visible.
+- Implemented XLSX recipient-list import, aligned the upload controls with PDF/XLSX-only server validation, and made Clear Selection controls visible.
 - Added a return-completed-script workflow: recipients can send one PDF back to the sender as a new `marked` delivery and mark the original incoming delivery as returned.
 - Made document API 401 responses clear the local session and redirect to login; network errors and HTTP 500 responses preserve the session.
 - Updated browser cache versions, owner setup script path handling, feedback styles and operational documentation.

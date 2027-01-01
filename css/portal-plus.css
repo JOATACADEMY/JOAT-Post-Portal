@@ -21,3 +21,18 @@ main a:hover{background:#087e87}
 main a button{margin:0}
 main a:has(button){padding:0;background:transparent}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f0a32b;outline-offset:3px}
+
+/* JOAT ReportPro online examinations */
+.exam-panel{background:#fff;border:1px solid #d7e0ea;border-radius:12px;padding:18px;margin:18px 0}
+.exam-panel h3{margin-top:0}
+.exam-workspace{margin-top:18px;padding:18px;border:1px solid #cbd5e1;border-radius:12px;background:#f8fafc}
+.exam-workspace h2{margin-top:0}
+.exam-notice{padding:10px 12px;border-left:4px solid #d97706;background:#fff7ed;border-radius:5px}
+.exam-clock{font-weight:700;color:#174b83;font-size:1.1rem}
+.exam-question{background:#fff;border:1px solid #d5deea;border-radius:10px;padding:14px;margin:14px 0;break-inside:avoid}
+.exam-option{display:block;padding:10px;border:1px solid #d5deea;border-radius:7px;margin:8px 0;cursor:pointer}
+.exam-option input{margin-right:8px}
+.exam-question textarea{width:100%;box-sizing:border-box;min-height:95px;padding:10px;font:inherit;border:1px solid #b9c7d6;border-radius:7px}
+.online-exam-card{margin:12px 0}
+#exam-publish-status{font-weight:600}
+@media(max-width:650px){.exam-panel,.exam-workspace{padding:12px}.exam-question{padding:10px}}

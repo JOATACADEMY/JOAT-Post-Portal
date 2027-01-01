@@ -239,7 +239,7 @@ async function getSession(req: Request) {
   const { data: account, error: accountError } = await db
     .from("portal_accounts")
     .select(
-      "id,account_name,reference_id,is_admin,is_suspended",
+      "id,account_name,reference_id,is_admin,is_suspended,can_publish_exams",
     )
     .eq("id", session.account_id)
     .maybeSingle();

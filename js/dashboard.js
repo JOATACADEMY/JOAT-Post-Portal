@@ -22,6 +22,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const account = session.account || session.user || session;
     const isAdmin = account.is_admin === true;
+    const canPublishExams = isAdmin || account.can_publish_exams === true;
 
     const welcome = document.getElementById("welcome");
     const adminButton = document.getElementById("adminbtn");
@@ -96,39 +97,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         );
     }
 
-    function documentTypeLabel(type) {
-        const labels = {
-            question: "Examination Papers",
-            assessment: "Assessment Sheets",
-            attendance: "Attendance Sheets",
-            prepared: "Online Examination Papers",
-            marked: "Marked Examination Scripts",
-            online_answers: "Completed Online Answers",
-            behaviour: "Behaviour Records",
-            report: "Student Report Cards"
-        };
-        return labels[type] || "Document";
-    }
-
-    function updateFileAccept() {
-        const type = uploadForm?.elements.type.value;
-        const input = uploadForm?.elements.files;
-        if (!input) return;
-        input.accept = ({
-            question: ".pdf,application/pdf",
-            assessment: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            attendance: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            prepared: ".html,text/html",
-            marked: ".pdf,application/pdf"
-        })[type] || ".pdf";
-    }
-
-    uploadForm?.elements.type.addEventListener("change", () => {
-        if (uploadForm.elements.files) uploadForm.elements.files.value = "";
-        updateFileAccept();
-    });
-    updateFileAccept();
-
     // ----------------------------------------
     // NAVIGATION
     // ----------------------------------------
@@ -161,6 +129,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         if (name === "buckets") refreshBuckets();
         if (name === "complaint") loadComplaints();
+        if (name === "exams") { loadStudentExams(); if (canPublishExams) loadTeacherExamResults(); }
         if (name === "admin" && isAdmin) loadAdminDashboard();
     }
 
@@ -169,6 +138,230 @@ document.addEventListener("DOMContentLoaded", async () => {
             openTab(button.dataset.tab);
         });
     });
+
+    // ----------------------------------------
+    // ONLINE EXAMINATIONS (JOAT ReportPro)
+    // ----------------------------------------
+
+    const examPublishForm = document.getElementById("exam-publish-form");
+    const examFilesInput = document.getElementById("exam-html-files");
+    const examPublishButton = document.getElementById("exam-publish-button");
+    const examPublishStatus = document.getElementById("exam-publish-status");
+    const examStudentList = document.getElementById("exam-student-list");
+    const examWorkspace = document.getElementById("exam-workspace");
+    const examTeacherResults = document.getElementById("exam-teacher-results");
+    let activeExamTimer = null;
+    let activeExamAssignment = null;
+    examPublishForm?.closest(".exam-panel")?.toggleAttribute("hidden", !canPublishExams);
+    examTeacherResults?.closest(".exam-panel")?.toggleAttribute("hidden", !canPublishExams);
+
+    function examButton(label, handler, className = "") {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        if (className) button.className = className;
+        button.addEventListener("click", handler);
+        return button;
+    }
+
+    function readHtmlExam(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+            reader.onload = () => {
+                try {
+                    const parsed = new DOMParser().parseFromString(String(reader.result || ""), "text/html");
+                    const data = parsed.getElementById("exam-data");
+                    if (!data) throw new Error(`${file.name} does not contain ReportPro exam data.`);
+                    const exam = JSON.parse(data.textContent || "{}");
+                    if (exam.format !== "JOAT-EXAM-1" || !exam.exam_id || !exam.student_id || !Array.isArray(exam.questions)) {
+                        throw new Error(`${file.name} is not a supported JOAT ReportPro examination paper.`);
+                    }
+                    resolve({ exam });
+                } catch (error) { reject(error); }
+            };
+            reader.readAsText(file);
+        });
+    }
+
+    examPublishForm?.addEventListener("submit", async event => {
+        event.preventDefault();
+        const files = Array.from(examFilesInput?.files || []);
+        if (!files.length) return app.showMessage("Select the generated ReportPro HTML papers first.", "error");
+        if (files.length > 100) return app.showMessage("A maximum of 100 student papers can be published at once.", "error");
+        examPublishButton.disabled = true;
+        examPublishStatus.textContent = "Reading and validating examination papers...";
+        try {
+            const papers = await Promise.all(files.map(readHtmlExam));
+            const result = await documentRequest("online-exam-publish", { papers });
+            examPublishStatus.textContent = `${result.published} student examination paper(s) published successfully.`;
+            examFilesInput.value = "";
+            app.showMessage("Examination papers published successfully.", "success");
+            await loadTeacherExamResults();
+            await loadStudentExams();
+        } catch (error) {
+            examPublishStatus.textContent = error.message || "Publishing failed.";
+            showError(error);
+        } finally { examPublishButton.disabled = false; }
+    });
+
+    function stopExamTimer() {
+        if (activeExamTimer) clearInterval(activeExamTimer);
+        activeExamTimer = null;
+    }
+
+    async function loadStudentExams() {
+        if (!examStudentList) return;
+        examStudentList.textContent = "Loading assigned examinations...";
+        try {
+            const result = await documentRequest("online-exam-list");
+            examStudentList.replaceChildren();
+            if (!(result.exams || []).length) {
+                examStudentList.textContent = "No online examinations have been assigned to your account.";
+                return;
+            }
+            result.exams.forEach(item => {
+                const card = document.createElement("article");
+                card.className = "document-card online-exam-card";
+                const heading = document.createElement("h4");
+                heading.textContent = item.title;
+                const detail = document.createElement("p");
+                detail.textContent = `${item.subject || "Subject not specified"} · ${item.student_reference} · ${item.duration_minutes} minutes`;
+                const status = document.createElement("p");
+                status.textContent = item.status === "submitted" ? `Submitted${item.submitted_at ? ` · ${new Date(item.submitted_at).toLocaleString()}` : ""}` : "Not yet submitted";
+                const open = examButton(item.status === "submitted" ? "View submission status" : "Open examination", () => openStudentExam(item));
+                if (item.status === "submitted") open.disabled = true;
+                card.append(heading, detail, status, open);
+                examStudentList.appendChild(card);
+            });
+        } catch (error) {
+            examStudentList.textContent = "Could not load assigned examinations.";
+            showError(error);
+        }
+    }
+
+    async function openStudentExam(item) {
+        stopExamTimer();
+        examWorkspace.hidden = false;
+        examWorkspace.textContent = "Loading examination...";
+        try {
+            const result = await documentRequest("online-exam-get", { assignment_id: item.id });
+            const exam = result.exam.exam_payload;
+            if (result.exam.status === "submitted") {
+                examWorkspace.textContent = "This examination has already been submitted. Your answers have been received.";
+                return;
+            }
+            activeExamAssignment = item;
+            renderOnlineExam(exam, item.id);
+        } catch (error) { examWorkspace.textContent = "Could not open this examination."; showError(error); }
+    }
+
+    function renderOnlineExam(exam, assignmentId) {
+        examWorkspace.replaceChildren();
+        const heading = document.createElement("h2"); heading.textContent = exam.title;
+        const meta = document.createElement("p"); meta.textContent = `${exam.subject} · ${exam.student_name} · ${exam.student_id}`;
+        const instructions = document.createElement("p"); instructions.textContent = exam.instructions || "Answer all questions.";
+        const warning = document.createElement("p"); warning.className = "exam-notice"; warning.textContent = "Once you submit, you cannot change your answers. Do not close this page before submission.";
+        const clock = document.createElement("p"); clock.className = "exam-clock"; clock.setAttribute("role", "timer");
+        const start = examButton("Start Examination", () => begin());
+        const questions = document.createElement("div"); questions.hidden = true;
+        const submit = examButton("Submit Answers", () => finishAndSubmit()); submit.hidden = true;
+        let deadline = 0; let started = false; let submitting = false;
+        const fields = new Map();
+
+        (exam.questions || []).forEach(q => {
+            const section = document.createElement("section"); section.className = "exam-question";
+            const prompt = document.createElement("p"); prompt.textContent = `Q${q.number}. ${q.prompt} (${q.marks} marks)`; section.appendChild(prompt);
+            if (q.type === "Multiple Choice" || q.type === "True / False") {
+                const options = q.type === "True / False" ? ["True", "False"] : (q.options || []);
+                options.forEach((option, index) => {
+                    const label = document.createElement("label"); label.className = "exam-option";
+                    const radio = document.createElement("input"); radio.type = "radio"; radio.name = `question-${q.number}`;
+                    const match = String(option).match(/^\s*([A-H])\s*[.)-]/i);
+                    radio.value = q.type === "True / False" ? String(option) : (match ? match[1].toUpperCase() : String.fromCharCode(65 + index));
+                    label.append(radio, document.createTextNode(` ${option}`)); section.appendChild(label);
+                });
+                fields.set(String(q.number), () => section.querySelector("input:checked")?.value || "");
+            } else {
+                const area = document.createElement("textarea"); area.rows = 4; area.maxLength = 12000; area.setAttribute("aria-label", `Answer to question ${q.number}`); section.appendChild(area);
+                fields.set(String(q.number), () => area.value);
+            }
+            questions.appendChild(section);
+        });
+
+        function collectAnswers() { return Object.fromEntries([...fields.entries()].map(([number, read]) => [number, read()])); }
+        function lockInputs() { questions.querySelectorAll("input,textarea").forEach(control => control.disabled = true); }
+        function tick() {
+            const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+            clock.textContent = `Time remaining: ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
+            if (remaining <= 0) { stopExamTimer(); finishAndSubmit(); }
+        }
+        function begin() {
+            if (started) return;
+            started = true; deadline = Date.now() + Number(exam.duration_minutes || 60) * 60000;
+            start.hidden = true; questions.hidden = false; submit.hidden = false;
+            tick(); activeExamTimer = setInterval(tick, 500);
+        }
+        async function finishAndSubmit() {
+            if (submitting) return;
+            if (!started) return app.showMessage("Start the examination before submitting.", "error");
+            if (Date.now() < deadline && !confirm("Submit your answers now? You cannot change them after submission.")) return;
+            submitting = true; stopExamTimer(); lockInputs(); submit.disabled = true; submit.textContent = "Submitting...";
+            const answerPayload = { format: "JOAT-EXAM-1", exam_id: exam.exam_id, student_id: exam.student_id, answers: collectAnswers() };
+            try {
+                await documentRequest("online-exam-submit", { assignment_id: assignmentId, answer_payload: answerPayload });
+                examWorkspace.textContent = "Your examination has been submitted successfully. Your answers are now available to your teacher in JOAT ReportPro.";
+                app.showMessage("Examination submitted successfully.", "success");
+                await loadStudentExams();
+            } catch (error) {
+                submitting = false; submit.disabled = false; submit.textContent = "Submit Answers";
+                showError(error);
+            }
+        }
+        clock.textContent = `Time allowed: ${exam.duration_minutes || 60} minutes`;
+        examWorkspace.append(heading, meta, instructions, warning, clock, start, questions, submit);
+    }
+
+    function downloadJsonAnswer(assignment) {
+        const payload = assignment.submission?.answer_payload;
+        if (!payload) return;
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `JOAT_answers_${String(payload.student_id).replace(/[^a-z0-9_-]/gi, "_")}.json`;
+        document.body.appendChild(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+
+    async function loadTeacherExamResults() {
+        if (!examTeacherResults) return;
+        examTeacherResults.textContent = "Loading published papers...";
+        try {
+            const result = await documentRequest("online-exam-results");
+            examTeacherResults.replaceChildren();
+            if (!(result.assignments || []).length) {
+                examTeacherResults.textContent = "You have not published any online examination papers yet.";
+                return;
+            }
+            result.assignments.forEach(item => {
+                const card = document.createElement("article"); card.className = "document-card online-exam-card";
+                const heading = document.createElement("h4"); heading.textContent = `${item.title} — ${item.student_name}`;
+                const detail = document.createElement("p"); detail.textContent = `${item.subject} · Student ID: ${item.student_reference} · ${item.status}`;
+                card.append(heading, detail);
+                if (item.submission?.answer_payload) {
+                    const submitted = document.createElement("p"); submitted.textContent = `Submitted: ${new Date(item.submission.submitted_at).toLocaleString()}`;
+                    card.append(submitted, examButton("Download JSON Answer for ReportPro", () => downloadJsonAnswer(item)));
+                } else {
+                    const pending = document.createElement("p"); pending.textContent = "Waiting for student submission."; card.appendChild(pending);
+                }
+                examTeacherResults.appendChild(card);
+            });
+        } catch (error) { examTeacherResults.textContent = "Could not load examination results."; showError(error); }
+    }
+
+    document.getElementById("exam-refresh")?.addEventListener("click", loadStudentExams);
+    document.getElementById("exam-results-refresh")?.addEventListener("click", loadTeacherExamResults);
 
     // ----------------------------------------
     // DOCUMENT VIEWER
@@ -266,10 +459,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const add = data => { const b = typeof data === "string" ? encoder.encode(data) : data; chunks.push(b); length += b.length; };
         const obj = (id, body) => { offsets[id] = length; add(`${id} 0 obj\n`); add(body); add("\nendobj\n"); };
         add("%PDF-1.4\n");
-        const fieldMarks = Object.values(answers).flat().filter(m => m.fieldName);
-        const fieldStart = 3 + pdf.numPages * 3;
-        const formId = fieldStart + fieldMarks.length;
-        obj(1, `<< /Type /Catalog /Pages 2 0 R /AcroForm ${formId} 0 R >>`);
+        obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
         const ids = Array.from({length: pdf.numPages}, (_, i) => 3 + i * 3);
         obj(2, `<< /Type /Pages /Count ${pdf.numPages} /Kids [${ids.map(id => `${id} 0 R`).join(" ")}] >>`);
         for (let n = 1; n <= pdf.numPages; n++) {
@@ -277,25 +467,17 @@ document.addEventListener("DOMContentLoaded", async () => {
             const vp = page.getViewport({scale: 1.5});
             const c = document.createElement("canvas"); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
             const ctx = c.getContext("2d", {alpha:false});
-            await page.render({canvasContext:ctx, viewport:vp, annotationMode:0}).promise;
+            await page.render({canvasContext:ctx, viewport:vp}).promise;
             drawAnswers(ctx, answers[n] || [], c.width, c.height);
             const blob = await new Promise(resolve => c.toBlob(resolve, "image/jpeg", .86));
             if (!blob) throw new Error("Could not prepare a PDF page.");
             const jpeg = new Uint8Array(await blob.arrayBuffer()), id = ids[n-1];
-            const pageFields = (answers[n] || []).filter(m=>m.fieldName).map(m=>`${fieldStart+fieldMarks.indexOf(m)} 0 R`).join(" ");
-            obj(id, `<< /Type /Page /Parent 2 0 R /Annots [${pageFields}] /MediaBox [0 0 ${base.width} ${base.height}] /Resources << /XObject << /Im ${id+1} 0 R >> >> /Contents ${id+2} 0 R >>`);
+            obj(id, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${base.width} ${base.height}] /Resources << /XObject << /Im ${id+1} 0 R >> >> /Contents ${id+2} 0 R >>`);
             offsets[id+1] = length; add(`${id+1} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`); add(jpeg); add("\nendstream\nendobj\n");
             const stream = `q ${base.width} 0 0 ${base.height} 0 0 cm /Im Do Q`;
             obj(id+2, `<< /Length ${encoder.encode(stream).length} >>\nstream\n${stream}\nendstream`);
             c.width = c.height = 0;
         }
-        // Keep named form values for JOAT ReportPro's PDF importer. The visible
-        // answers are also painted onto each page for ordinary PDF readers.
-        const hex = str => "FEFF" + Array.from(String(str)).map(c => {
-            let out=""; for(let i=0;i<c.length;i++) out+=c.charCodeAt(i).toString(16).padStart(4,"0"); return out;
-        }).join("");
-        fieldMarks.forEach((m,i) => obj(fieldStart+i, `<< /Type /Annot /Subtype /Widget /FT /Tx /T <${hex(m.fieldName)}> /V <${hex(m.text)}> /Rect [0 0 0 0] /F 2 >>`));
-        obj(formId, `<< /Fields [${fieldMarks.map((m,i)=>`${fieldStart+i} 0 R`).join(" ")}] >>`);
         const xref = length, count = offsets.length;
         add(`xref\n0 ${count}\n0000000000 65535 f \n`);
         for (let i=1;i<count;i++) add(`${String(offsets[i]).padStart(10,"0")} 00000 n \n`);
@@ -308,14 +490,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const x = mark.x * width, y = mark.y * height, size = width * .025;
             ctx.save(); ctx.fillStyle = "#1356b4"; ctx.strokeStyle = "#1356b4";
             ctx.lineWidth = Math.max(2, size * .12); ctx.lineCap = "round";
-            if (mark.kind === "field") {
-                const w=mark.w*width, h=mark.h*height;
-                ctx.strokeRect(x,y,w,h); ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
-                const fs=Math.max(8,Math.min(height*.015,h*.65));
-                ctx.font=`${fs}px Arial, sans-serif`;ctx.textBaseline="top";
-                const lines=String(mark.text||"").split("\n"); let yy=y+2;
-                for(const line of lines){let row="";for(const word of line.split(/\s+/)){const next=row ? row+" "+word : word;if(row && ctx.measureText(next).width>w-4){ctx.fillText(row,x+2,yy);yy+=fs*1.2;row=word;}else row=next;}ctx.fillText(row,x+2,yy);yy+=fs*1.2;}
-            } else if (mark.kind === "choice") {
+            if (mark.kind === "choice") {
                 ctx.beginPath(); ctx.moveTo(x-size*.4,y); ctx.lineTo(x-size*.1,y+size*.35); ctx.lineTo(x+size*.55,y-size*.45); ctx.stroke();
             } else {
                 ctx.font = `bold ${size}px Arial, sans-serif`; ctx.textBaseline = "middle";
@@ -327,66 +502,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     }
 
-    // Render only the public JOAT exam data. Never execute uploaded HTML.
-    async function showOnlineExam(title, url, delivery) {
-        const response = await fetch(url);
-        if (!response.ok) throw new Error('Could not load examination.');
-        const source = await response.text();
-        const match = source.match(/<script type="application\/json" id="exam-data">([\s\S]*?)<\/script>/);
-        if (!match) throw new Error('Invalid JOAT examination.');
-        const exam = JSON.parse(match[1]);
-        if (exam.format !== 'JOAT-EXAM-1' || !Array.isArray(exam.questions)) throw new Error('Invalid examination data.');
-        viewTitle.textContent = title; viewContent.replaceChildren(); viewActions?.replaceChildren(); viewer.hidden = false;
-        const root = document.createElement('div'); root.className = 'joat-online-exam'; viewContent.append(root);
-        const add = (tag, value, parent=root) => { const n=document.createElement(tag); n.textContent=value; parent.append(n); return n; };
-        add('h2', exam.title); add('p', `${exam.student_name} | ${exam.student_id} | ${exam.subject || ''}`);
-        add('p', exam.instructions || '');
-        const originalExamFilename = String(exam.original_exam_filename || title || '').trim();
-        if (!originalExamFilename || !/\.html?$/i.test(originalExamFilename)) throw new Error('The original examination filename is missing or invalid.');
-        const minutes = Math.max(1, Math.min(1440, Number(exam.duration_minutes)||60));
-        const clock=add('p', `Time allowed: ${minutes} minutes`), status=add('p','');
-        const key='joat-online-'+account.id+'-'+exam.exam_id+'-'+exam.student_id;
-        let state={answers:{},deadline:0,finished:false}, timer, busy=false;
-        try { const old=JSON.parse(localStorage.getItem(key)||'null'); if(old && old.answers) state=old; } catch(e) {}
-        const persist=()=>{try{localStorage.setItem(key,JSON.stringify(state));}catch(e){}};
-        const start=createButton('Start examination',()=>{ if(!state.deadline) state.deadline=Date.now()+minutes*60000; persist(); begin(); }); root.append(start);
-        const body=add('div',''); body.hidden=true;
-        const controls=[];
-        for(const q of exam.questions){
-            const section=add('section','',body); add('p',`Q${q.number}. ${q.prompt} (${q.marks} marks)`,section);
-            if(q.type==='Multiple Choice'||q.type==='True / False'){
-                const opts=q.type==='True / False'?['True','False']:(Array.isArray(q.options)?q.options:[]);
-                opts.forEach((opt,i)=>{const label=add('label','',section), r=document.createElement('input'); r.type='radio';r.name='joat-q'+q.number;
-                    const m=String(opt).match(/^\s*([A-H])\s*[.)-]/i);r.value=q.type==='True / False'?String(opt):(m?m[1].toUpperCase():String.fromCharCode(65+i));
-                    r.checked=state.answers[q.number]===r.value; label.append(r,document.createTextNode(' '+opt));controls.push(r);
-                    r.addEventListener('change',()=>{if(!state.finished && Date.now()<state.deadline){state.answers[q.number]=r.value;persist();}else lock();});});
-            }else{const t=document.createElement('textarea');t.setAttribute('aria-label','Answer to question '+q.number);t.value=state.answers[q.number]||'';section.append(t);controls.push(t);
-                t.addEventListener('input',()=>{if(!state.finished && Date.now()<state.deadline){state.answers[q.number]=t.value;persist();}else{t.value=state.answers[q.number]||'';lock();}});}
-        }
-        const finish=createButton('Complete examination',()=>{if(confirm('Complete examination? Answers will be locked.')) lock();});root.append(finish);
-        const file=()=>new File([JSON.stringify({format:'JOAT-EXAM-1',exam_id:String(exam.exam_id),student_id:String(exam.student_id),student_name:String(exam.student_name || ''),original_exam_filename:originalExamFilename,source_delivery_id:String(delivery.id),answers:state.answers},null,2)],String(originalExamFilename).replace(/\.html?$/i,'')+'_answers.json',{type:'application/json'});
-        const print=createButton('Save work as PDF / Print',()=>window.print());root.append(print);
-        const send=createButton('Retry answer submission',async()=>submitAnswers());root.append(send);
-        async function submitAnswers(){
-            if(!delivery || busy || state.submitted) return;
-            busy=true;send.disabled=true;status.textContent='Submitting completed answers securely…';
-            try{
-                if(!state.answersUploaded){
-                    const f=file(),form=new FormData();form.set('action','upload');form.set('type','online_answers');form.set('targets',delivery.reference);form.append('files',f,f.name);
-                    await uploadRequest(form);state.answersUploaded=true;persist();
-                }
-                await documentRequest('return',{delivery_id:delivery.id});
-                state.submitted=true;persist();send.hidden=true;status.textContent='Your completed answers have been sent to the original teacher.';
-                await refreshBuckets();
-            }catch(e){showError(e);status.textContent='Submission is not yet confirmed. Check your connection and use Retry answer submission.';send.hidden=false;}
-            finally{busy=false;send.disabled=false;}
-        }
-        function lock(){state.finished=true;clearInterval(timer);controls.forEach(c=>c.disabled=true);finish.hidden=true;print.hidden=false;send.hidden=!delivery || !!state.submitted;status.textContent=delivery?'Examination completed. Sending your answers…':'Examination completed.';persist();if(delivery && !state.submitted)submitAnswers();}
-        function tick(){const left=Math.max(0,Math.ceil((state.deadline-Date.now())/1000));clock.textContent='Time remaining: '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');if(!left)lock();}
-        function begin(){start.hidden=true;body.hidden=false;finish.hidden=false;print.hidden=false;send.hidden=true;if(state.finished){lock();return;}tick();if(!state.finished)timer=setInterval(tick,250);}
-        finish.hidden=print.hidden=send.hidden=true;
-        if(state.deadline)begin();
-    }
     async function showDocument(title, url, delivery = null) {
         if (!viewer || !viewContent || !viewTitle) throw new Error("The in-app PDF viewer is unavailable.");
         viewTitle.textContent = title; viewContent.replaceChildren();
@@ -394,13 +509,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         viewer.hidden = false;
         const status = document.createElement("p"); status.textContent = "Loading PDF…"; viewContent.append(status);
         try {
-            const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/pdf.min.mjs");
-            pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/pdf.worker.min.mjs";
+            const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");
+            pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
             const response = await fetch(url, {credentials:"omit"});
             if (!response.ok) throw new Error(`PDF download failed (${response.status}).`);
             const pdf = await pdfjs.getDocument({data:await response.arrayBuffer()}).promise;
             const editable = !!delivery;
-            let pageNumber = 1, scale = 1, mode = "read", busy = false, renderVersion = 0;
+            let pageNumber = 1, scale = 1.15, mode = "read", busy = false, renderVersion = 0;
             const answers = {}, toolbar = document.createElement("div"); toolbar.className = "pdf-toolbar";
             const previous = createButton("Previous", () => { if(pageNumber>1){pageNumber--; renderPage();} });
             const next = createButton("Next", () => { if(pageNumber<pdf.numPages){pageNumber++; renderPage();} });
@@ -411,52 +526,49 @@ document.addEventListener("DOMContentLoaded", async () => {
             const stage = document.createElement("div"); stage.className="pdf-page-stage";
             const sheet = document.createElement("div"); sheet.className="pdf-answer-sheet";
             const canvas = document.createElement("canvas"); canvas.className="pdf-page-canvas";
-            sheet.append(canvas); stage.append(sheet);
+            const overlay = document.createElement("canvas"); overlay.className="pdf-answer-overlay";
+            overlay.setAttribute("aria-label","Tap the page to place an answer");
+            sheet.append(canvas,overlay); stage.append(sheet);
             const controls = document.createElement("div"); controls.className="pdf-answer-controls";
-            // Native HTML inputs work with phone keyboards and desktop browsers.
-            // Store values under the exact PDF field names, not freehand marks.
-            async function buildFields(page, vp) {
-                controls.replaceChildren();
-                const annotations = await page.getAnnotations({intent:"display"});
-                if (!editable) return;
-                const fields = annotations.filter(a=>a.fieldName && a.fieldType === "Tx" && a.rect);
-                const heading=document.createElement("p");
-                heading.textContent=fields.length ? "Type your answers below. They will be saved with the script." : "No editable JOAT answer fields found on this page.";
-                controls.append(heading);
-                for(const a of fields){
-                    const name=a.fieldName, match=name.match(/_Q(\d+)$/);
-                    const label=document.createElement("label"); label.className="pdf-field-label";
-                    label.textContent=match ? `Question ${match[1]} answer` : name;
-                    const input=document.createElement("textarea"); input.rows=(a.multiLine ? 4 : 1);
-                    input.setAttribute("aria-label",label.textContent); input.placeholder="Type your answer";
-                    let mark=(answers[pageNumber]||[]).find(m=>m.fieldName===name);
-                    input.value=mark ? mark.text : (a.fieldValue || "");
-                    const r=vp.convertToViewportRectangle(a.rect);
-                    const x=Math.min(r[0],r[2])/vp.width, y=Math.min(r[1],r[3])/vp.height;
-                    const w=Math.abs(r[2]-r[0])/vp.width, h=Math.abs(r[3]-r[1])/vp.height;
-                    const n=pageNumber;
-                    input.addEventListener("input",()=>{
-                        const list=answers[n] ||= []; let m=list.find(v=>v.fieldName===name);
-                        if(!m){m={kind:"field",fieldName:name,x,y,w,h,text:""};list.push(m);}
-                        m.text=input.value;
-                    });
-                    label.append(input); controls.append(label);
-                }
+            const instruction = document.createElement("p");
+            const textInput = document.createElement("input"); textInput.type="text"; textInput.placeholder="Type your answer first"; textInput.maxLength=250;
+            const modeButtons = [];
+            function setMode(value) {
+                mode=value; textInput.hidden=value!=="text";
+                modeButtons.forEach(([b,m]) => b.setAttribute("aria-pressed",String(m===value)));
+                overlay.style.pointerEvents=value==="read"?"none":"auto";
+                instruction.textContent = value==="choice" ? "Tap the best option on the page to place a tick." : value==="text" ? "Type your answer, then tap the blank space on the page." : "Read the page. Select an answer tool to write on it.";
             }
-            viewContent.replaceChildren(toolbar,stage,...(editable?[controls]:[]));
+            function redraw() {
+                const ctx=overlay.getContext("2d"); ctx.clearRect(0,0,overlay.width,overlay.height);
+                drawAnswers(ctx,answers[pageNumber]||[],overlay.width,overlay.height);
+            }
+            overlay.addEventListener("click", e => {
+                if (!editable || mode==="read" || busy) return;
+                const r=overlay.getBoundingClientRect(); if(!r.width||!r.height)return;
+                if(mode==="text" && !textInput.value.trim()){instruction.textContent="Enter an answer in the text box first.";textInput.focus();return;}
+                (answers[pageNumber] ||= []).push({kind:mode,x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,text:mode==="text"?textInput.value.trim():""});
+                if(mode==="text")textInput.value=""; redraw();
+            });
+            if(editable){
+                for(const [label,value] of [["Read","read"],["Select option ✓","choice"],["Fill in answer","text"]]){
+                    const b=createButton(label,()=>setMode(value)); modeButtons.push([b,value]); controls.append(b);
+                }
+                controls.append(createButton("Undo last answer",()=>{(answers[pageNumber]||[]).pop();redraw();}),instruction,textInput);
+                setMode("read");
+            }
+            viewContent.replaceChildren(toolbar,...(editable?[controls]:[]),stage);
             async function renderPage(){
                 const version=++renderVersion, n=pageNumber;
                 const page=await pdf.getPage(n); if(version!==renderVersion)return;
-                const base=page.getViewport({scale:1});
-                const available=Math.max(200,stage.clientWidth-20);
-                const vp=page.getViewport({scale:scale*available/base.width}), ratio=Math.min(window.devicePixelRatio||1,2);
+                const vp=page.getViewport({scale}), ratio=Math.min(window.devicePixelRatio||1,2);
                 // Render offscreen to avoid overlapping PDF.js render tasks on rapid navigation.
                 const tmp=document.createElement("canvas"); tmp.width=Math.floor(vp.width*ratio);tmp.height=Math.floor(vp.height*ratio);
-                await page.render({canvasContext:tmp.getContext("2d",{alpha:false}),viewport:vp,annotationMode:0,transform:ratio===1?null:[ratio,0,0,ratio,0,0]}).promise;
+                await page.render({canvasContext:tmp.getContext("2d",{alpha:false}),viewport:vp,transform:ratio===1?null:[ratio,0,0,ratio,0,0]}).promise;
                 if(version!==renderVersion)return;
                 canvas.width=tmp.width;canvas.height=tmp.height;canvas.getContext("2d").drawImage(tmp,0,0);
                 sheet.style.width=`${vp.width}px`;sheet.style.height=`${vp.height}px`;
-                if(editable) await buildFields(page,vp);
+                overlay.width=canvas.width;overlay.height=canvas.height;redraw();
                 pageLabel.textContent=`Page ${n} of ${pdf.numPages}`;previous.disabled=n<=1;next.disabled=n>=pdf.numPages;
             }
             if(editable && viewActions){
@@ -467,10 +579,6 @@ document.addEventListener("DOMContentLoaded", async () => {
                     await uploadRequest(form);await documentRequest("return",{delivery_id:delivery.id});closeViewer();await refreshBuckets();app.showMessage("Completed script sent to the original sender.","success");
                 }catch(e){showError(e);}finally{busy=false;send.disabled=false;save.disabled=false;}});
                 viewActions.append(save,send);
-            }
-            if(viewActions){
-                const original=createButton("Download original PDF",()=>{const a=document.createElement("a");a.href=url;a.download=title||"document.pdf";a.click();});
-                viewActions.append(original);
             }
             await renderPage();
         } catch(error){
@@ -694,7 +802,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const details = document.createElement("p");
 
         details.textContent =
-            `${documentTypeLabel(doc.document_type)} · ` +
+            `${doc.document_type || "Document"} · ` +
             `${app.formatBytes(doc.size_bytes || 0)} Â· ` +
             `${direction === "incoming" ? "From: " : "To: "}` +
             `${other.account_name || other.reference_id || "Unknown account"}`;
@@ -705,26 +813,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         card.append(selectionLabel, heading, details, status);
 
         card.appendChild(createButton("View Document", async () => {
-            const name = (doc.original_filename || "").toLowerCase();
             try {
                 const result = await documentRequest("download", {
                     document_id: item.document_id
                 });
                 if (!result.url) throw new Error("No document link was returned.");
-                if (name.endsWith(".html")) {
-                    await showOnlineExam(doc.original_filename, result.url,
-                        direction === "incoming" && ["question", "prepared"].includes(doc.document_type) && item.status !== "returned" && other.reference_id
-                            ? {id:item.id, reference:other.reference_id} : null);
-                } else if (name.endsWith(".json")) {
-                    const a=document.createElement('a'); a.href=result.url; a.download=doc.original_filename; a.click();
-                } else if (name.endsWith(".pdf")) {
-                    await showDocument(doc.original_filename, result.url,
-                        direction === "incoming" && ["question", "prepared"].includes(doc.document_type) && item.status !== "returned" && other.reference_id
-                            ? {id:item.id, reference:other.reference_id} : null);
+                const name = (doc.original_filename || "").toLowerCase();
+                if (name.endsWith(".pdf")) {
+                    await showDocument(doc.original_filename, result.url, direction === "incoming" && ["question", "prepared"].includes(doc.document_type) && item.status !== "returned" && other.reference_id ? {id:item.id, reference:other.reference_id} : null);
                 } else if (name.endsWith(".xlsx")) {
                     await showExcelDocument(doc.original_filename, result.url);
                 } else {
-                    throw new Error("Unsupported document format.");
+                    throw new Error("Only PDF and XLSX documents can be viewed.");
                 }
             } catch (error) {
                 closeViewer();
@@ -1021,33 +1121,13 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
 
             const type = uploadForm.elements.type.value;
-            const extensionMatches = {
-                question: file => /\.pdf$/i.test(file.name),
-                assessment: file => /\.xlsx$/i.test(file.name),
-                attendance: file => /\.xlsx$/i.test(file.name),
-                prepared: file => /\.html$/i.test(file.name),
-                marked: file => /\.pdf$/i.test(file.name)
-            };
-            if (extensionMatches[type] && files.some(file => !extensionMatches[type](file))) {
-                const messages = {
-                    question: "Examination Papers must be PDF files.",
-                    assessment: "Assessment Sheets must be Excel .xlsx files.",
-                    attendance: "Attendance Sheets must be Excel .xlsx files.",
-                    prepared: "Online Examination Papers must be HTML files.",
-                    marked: "Marked Examination Scripts must be PDF files."
-                };
-                app.showMessage(messages[type] || "Unsupported file type.", "error");
-                return;
-            }
 
             if (
-                (["marked", "report", "prepared"].includes(type)) &&
+                (type === "marked" || type === "report") &&
                 files.length !== targets.length
             ) {
                 app.showMessage(
-                    type === "prepared"
-                        ? "Select exactly one individual HTML examination paper per student, in the same order as the Reference IDs."
-                        : "Select exactly one PDF per recipient.",
+                    "Select exactly one PDF per recipient.",
                     "error"
                 );
                 return;

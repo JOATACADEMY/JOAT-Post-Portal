@@ -8,7 +8,7 @@
   <title>Dashboard | JOAT Post Portal</title>
 
   <link rel="stylesheet" href="css/style.css?v=3">
-<link rel="stylesheet" href="css/portal-plus.css"></head>
+<link rel="stylesheet" href="css/portal-plus.css?v=2"></head>
 
 <body class="dashboard-page">
 
@@ -37,6 +37,10 @@
 
     <button type="button" data-tab="send">
       Upload &amp; Send
+    </button>
+
+    <button type="button" data-tab="exams">
+      Online Examinations
     </button>
 
     <button type="button" data-tab="settings">
@@ -137,7 +141,7 @@
         <h2>Upload &amp; Send</h2>
 
         <p class="muted">
-          Send examination papers, assessment sheets, attendance sheets, online examinations and marked scripts to recipients.
+          Send PDF and Excel documents to recipients.
         </p>
 
         <form id="upload">
@@ -145,12 +149,36 @@
           <label>
             Document Type
 
-            <select name="type" id="documentType" required>
-              <option value="question">Examination Papers</option>
-              <option value="assessment">Assessment Sheets</option>
-              <option value="attendance">Attendance Sheets</option>
-              <option value="prepared">Online Examination Papers</option>
-              <option value="marked">Marked Examination Scripts</option>
+            <select name="type">
+
+              <option value="attendance">
+                Attendance sheet (Excel)
+              </option>
+
+              <option value="assessment">
+                Assessment sheet (Excel)
+              </option>
+
+              <option value="behaviour">
+                Behaviour sheet (Excel)
+              </option>
+
+              <option value="question">
+                Examination questions (PDF)
+              </option>
+
+              <option value="prepared">
+                Prepared examination (PDF)
+              </option>
+
+              <option value="marked">
+                Marked scripts (PDF)
+              </option>
+
+              <option value="report">
+                Student report cards (PDF)
+              </option>
+
             </select>
           </label>
 
@@ -177,7 +205,7 @@
             Select Documents
 
             <input name="files" type="file"
-                   accept=".pdf"
+                   accept=".pdf,.xlsx"
                    multiple required>
           </label>
 
@@ -197,19 +225,19 @@
                 <li>Maximum 30 recipients per batch.</li>
 
                 <li>
-                  For online examination papers, select exactly one individual HTML paper per student, in the same order as the recipient IDs. Each student's paper is delivered only to that student.
+                  For marked scripts and report cards,
+                  select one PDF per recipient in the
+                  same order as the recipient IDs.
                 </li>
 
                 <li>
-                  For marked examination scripts, select exactly one PDF per recipient, in the same order as the recipient IDs.
+                  For other document types, every selected
+                  file is delivered to each recipient.
                 </li>
 
                 <li>
-                  For examination papers, assessment sheets and attendance sheets, each selected file is delivered to every recipient in the batch.
-                </li>
-
-                <li>
-                  Completed online answers are returned automatically to the original sender when the student submits the examination.
+                  Completed examination PDFs can be returned
+                  to the original sender.
                 </li>
 
                 <li>
@@ -309,6 +337,44 @@
     </section>
 
     <!-- COMPLAINTS -->
+
+    <!-- ONLINE EXAMINATIONS: ReportPro-generated HTML papers and JSON answers -->
+    <section id="exams" class="tab" hidden>
+      <div class="form-panel">
+        <h2>Online Examinations</h2>
+        <p class="muted">Examinations are created in JOAT ReportPro. Upload the individual HTML papers generated for your students. Students answer here and submit JSON answers for marking in ReportPro.</p>
+
+        <div class="exam-panel">
+          <h3>Publish ReportPro Examination</h3>
+          <form id="exam-publish-form">
+            <label>Generated HTML examination papers
+              <input id="exam-html-files" type="file" accept=".html,.htm,text/html" multiple required>
+            </label>
+            <p class="muted">Select all individual student HTML papers from the ReportPro output folder. Each file must contain the JOAT-EXAM-1 exam data.</p>
+            <button type="submit" id="exam-publish-button">Publish Examination Papers</button>
+          </form>
+          <p id="exam-publish-status" role="status"></p>
+        </div>
+
+        <div class="exam-panel">
+          <div class="bar">
+            <h3>My Assigned Examinations</h3>
+            <button type="button" id="exam-refresh">Refresh</button>
+          </div>
+          <div id="exam-student-list"></div>
+          <div id="exam-workspace" class="exam-workspace" hidden></div>
+        </div>
+
+        <div class="exam-panel">
+          <div class="bar">
+            <h3>Published Papers &amp; Submitted Answers</h3>
+            <button type="button" id="exam-results-refresh">Refresh Results</button>
+          </div>
+          <p class="muted">Download each student's JSON answer file and import it into the matching examination in JOAT ReportPro using Import Answer Scripts.</p>
+          <div id="exam-teacher-results"></div>
+        </div>
+      </div>
+    </section>
 
     <section id="complaint" class="tab" hidden>
 

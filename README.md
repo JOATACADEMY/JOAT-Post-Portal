@@ -1,6 +1,6 @@
 # JOAT Post Portal
 
-JOAT Post Portal is a static browser application backed by two Supabase Edge Functions. It supports account registration/login, custom sessions, PDF, XLSX, HTML and JSON document exchange, online examinations, complaint submission, password changes, an owner overview, and a public Learning TV playlist on the login page.
+JOAT Post Portal is a static browser application backed by two Supabase Edge Functions. It supports account registration/login, expiring custom sessions, PDF and XLSX document exchange, complaint submission, password changes, an owner overview, and a public Learning TV playlist on the login page.
 
 ## Important architecture and security notes
 
@@ -10,7 +10,7 @@ JOAT Post Portal is a static browser application backed by two Supabase Edge Fun
 - Both functions require the Supabase `SUPABASE_SERVICE_ROLE_KEY` environment variable, supplied by Supabase at runtime. Do not commit or distribute it.
 - `portal_server_now()` provides PostgreSQL's clock for session and document expiry decisions.
 - Documents are stored in the private `joat-document-exchange` bucket. Downloads use short-lived signed URLs.
-- The upload dropdown contains exactly five categories: Examination Papers (PDF), Assessment Sheets (XLSX), Attendance Sheets (XLSX), Online Examination Papers (HTML), and Marked Examination Scripts (PDF). Completed online answers are generated as JSON and submitted automatically to the original sender as an internal exchange type; students do not need to download or upload JSON manually. Recipient lists are imported from XLSX files.
+- Accepted document formats are PDF and XLSX only. Recipient lists are imported from XLSX files.
 
 ## Project files
 
@@ -21,7 +21,7 @@ JOAT Post Portal is a static browser application backed by two Supabase Edge Fun
 - `js/learning-tv-config.js` and `js/learning-tv.js`: public YouTube playlist loaded dynamically from the JOAT Learning TV Google Sheet; no portal login or Supabase database storage is required for the playlist.
 - `supabase/functions/joat-auth/index.ts`: registration, owner setup, login, session verification, logout and password changes.
 - `supabase/functions/joat-documents/index.ts`: secure document exchange, returns, complaints and owner reporting.
-- `supabase/migrations/`: database schema, security and document-category migrations.
+- `supabase/migrations/`: database schema and security migrations.
 
 ## Deploy to the linked Supabase project
 
@@ -85,9 +85,7 @@ The local test suite checks JavaScript syntax, custom-session error handling, fu
 
 - Sessions last eight hours. The server checks expiry using PostgreSQL time.
 - Documents expire after 48 hours. Individual files are limited to 10 MiB, a batch to 20 MiB, and a batch to 30 recipients.
-- `question` (Examination Papers) accepts PDF only; `prepared` (Online Examination Papers) accepts JOAT HTML only; `assessment` and `attendance` accept XLSX only; `marked` accepts PDF only.
-- For `marked`, `report` and internal `online_answers` batches, one file is assigned to each recipient in the same order as the Reference IDs. Other document categories deliver each selected file to every listed recipient.
-- Online examination HTML is rendered inside the portal without executing uploaded HTML. On Complete or timer expiry, the student answers are locked and submitted as a JSON answer record to the original sender. The JSON retains the exact original examination filename as metadata. If the network is unavailable, a retry control is shown.
-- A recipient can return a completed manual PDF against an active incoming `question` or `prepared` delivery. The returned script is sent to the original sender as a new `marked` PDF document.
-- Original uploaded filenames are retained exactly in document metadata; storage object names are separate internal paths.
+- For `marked` and `report` batches, one PDF must be supplied for each recipient in the same order as the Reference IDs.
+- Other supported document categories deliver each selected file to every listed recipient.
+- A recipient can return a completed PDF against an active incoming `question` or `prepared` delivery. The returned script is sent to the original sender as a new `marked` document.
 - `supabase/.temp`, local secrets, and backups are intentionally excluded from the clean distribution archive.

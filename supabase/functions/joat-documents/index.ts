@@ -32,7 +32,6 @@ const allowedTypes = [
   "question",
   "prepared",
   "marked",
-  "online_answers",
   "report",
 ];
 
@@ -42,6 +41,7 @@ type Account = {
   reference_id: string;
   is_admin: boolean;
   is_suspended: boolean;
+  can_publish_exams?: boolean;
 };
 
 type SessionAuth = {
@@ -100,9 +100,11 @@ async function getServerNow(): Promise<Date> {
   return timestamp;
 }
 
-function safeStorageFilename(name: string) {
-  // Storage paths are sanitised separately; original_filename remains exact.
-  return name.replace(/[^\w.\-() ]/g, "_").replace(/\s+/g, "_").slice(0, 150) || "document";
+function safeFilename(name: string) {
+  return name
+    .replace(/[^\w.\-() ]/g, "_")
+    .replace(/\s+/g, "_")
+    .slice(0, 150) || "document";
 }
 
 function uniqueReferences(value: string) {
@@ -156,7 +158,7 @@ async function getSession(req: Request): Promise<SessionAuth | null> {
 
   const { data: account, error: accountError } = await db
     .from("portal_accounts")
-    .select("id,account_name,reference_id,is_admin,is_suspended")
+    .select("id,account_name,reference_id,is_admin,is_suspended,can_publish_exams")
     .eq("id", session.account_id)
     .maybeSingle();
 
@@ -197,27 +199,12 @@ function isXlsx(file: File) {
   return file.type === XLSX_MIME;
 }
 
-function isExamHtml(file: File) { return file.name.toLowerCase().endsWith('.html'); }
-function isExamAnswers(file: File) { return file.name.toLowerCase().endsWith('.json'); }
-
 function validFile(file: File) {
-  return isPdf(file) || isXlsx(file) || isExamHtml(file) || isExamAnswers(file);
+  return isPdf(file) || isXlsx(file);
 }
 
 async function validFileContent(file: File) {
   const bytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-  if (isExamHtml(file) || isExamAnswers(file)) {
-    try {
-      const text = await file.text();
-      if (isExamHtml(file)) {
-        const match = text.match(/<script type="application\/json" id="exam-data">([\s\S]*?)<\/script>/);
-        const data = match && JSON.parse(match[1]);
-        return !!data && data.format === 'JOAT-EXAM-1' && Array.isArray(data.questions);
-      }
-      const data = JSON.parse(text);
-      return data.format === 'JOAT-EXAM-1' && typeof data.exam_id === 'string' && typeof data.student_id === 'string' && typeof data.original_exam_filename === 'string' && /\.html?$/i.test(data.original_exam_filename) && data.answers && typeof data.answers === 'object' && !Array.isArray(data.answers);
-    } catch { return false; }
-  }
   if (isPdf(file)) {
     return new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-";
   }
@@ -259,14 +246,14 @@ async function uploadBatch(
 
   if (files.some((file) => !validFile(file))) {
     return json({
-      error: "Choose a file format supported by the selected document category (PDF, XLSX, HTML or JSON).",
+      error: "Only PDF and XLSX documents are accepted.",
     }, 400);
   }
 
   const contentChecks = await Promise.all(files.map(validFileContent));
   if (contentChecks.some((valid) => !valid)) {
     return json({
-      error: "One or more files contain invalid or unsupported document data.",
+      error: "One or more files do not contain valid PDF or XLSX file data.",
     }, 400);
   }
 
@@ -284,97 +271,35 @@ async function uploadBatch(
     }, 413);
   }
 
-  if (["marked", "report", "online_answers", "prepared"].includes(type) && files.length !== references.length) {
+  if (
+    (type === "marked" || type === "report") &&
+    (
+      files.length !== references.length ||
+      files.some((file) => !isPdf(file))
+    )
+  ) {
     return json({
-      error: type === "prepared"
-        ? "Select exactly one individual HTML examination paper per student, in the same order as the Reference IDs."
-        : "Select exactly one file for each recipient, in the same order as the Reference IDs.",
+      error:
+        "For marked scripts and report cards, select exactly one PDF for each recipient, in the same order as the Reference IDs.",
     }, 400);
   }
 
-  if (type === "question" && files.some((file) => !isPdf(file))) {
-    return json({ error: "Examination Papers accepts PDF files only." }, 400);
+  if (
+    ["question", "prepared", "marked", "report"].includes(type) &&
+    files.some((file) => !isPdf(file))
+  ) {
+    return json({
+      error: "This document category accepts PDF files only.",
+    }, 400);
   }
 
-  if (type === "prepared" && files.some((file) => !isExamHtml(file))) {
-    return json({ error: "Online Examination Papers accepts JOAT HTML files only." }, 400);
-  }
-
-  if (["marked", "report"].includes(type) && files.some((file) => !isPdf(file))) {
-    return json({ error: "Marked Examination Scripts and report cards accept PDF files only." }, 400);
-  }
-
-  if (type === "online_answers" && files.some((file) => !isExamAnswers(file))) {
-    return json({ error: "Completed online answers must be valid JOAT JSON files." }, 400);
-  }
-
-  // Bind each answer JSON to the exact active HTML paper delivered to this
-  // signed-in recipient. This prevents a student from returning answers under
-  // another student's paper filename or routing them to an unrelated account.
-  if (type === "online_answers") {
-    for (const file of files) {
-      try {
-        const answer = JSON.parse(await file.text());
-        const sourceDeliveryId = String(answer.source_delivery_id || "");
-        if (!sourceDeliveryId || !answer.original_exam_filename) {
-          return json({ error: "The answer file is missing its original examination delivery reference." }, 400);
-        }
-        const { data: sourceDelivery, error: sourceDeliveryError } = await db
-          .from("portal_deliveries")
-          .select("id,document_id,sender_id,recipient_id,status")
-          .eq("id", sourceDeliveryId)
-          .eq("recipient_id", accountId)
-          .maybeSingle();
-        if (sourceDeliveryError) {
-          logDbError("Online examination source delivery lookup failed:", sourceDeliveryError);
-          throw new Error("Could not verify the original examination delivery.");
-        }
-        if (!sourceDelivery || sourceDelivery.status === "deleted" || sourceDelivery.status === "returned") {
-          return json({ error: "The original examination delivery is no longer active." }, 409);
-        }
-        const { data: sourceDocument, error: sourceDocumentError } = await db
-          .from("portal_documents")
-          .select("id,storage_path,original_filename,document_type,expires_at")
-          .eq("id", sourceDelivery.document_id)
-          .maybeSingle();
-        if (sourceDocumentError) {
-          logDbError("Online examination source document lookup failed:", sourceDocumentError);
-          throw new Error("Could not verify the original examination paper.");
-        }
-        if (!sourceDocument || sourceDocument.document_type !== "prepared" ||
-            sourceDocument.expires_at <= serverNow.toISOString() ||
-            String(answer.original_exam_filename) !== String(sourceDocument.original_filename)) {
-          return json({ error: "The answer file does not match the original examination paper." }, 409);
-        }
-        const { data: sourceBlob, error: sourceBlobError } = await db.storage
-          .from(BUCKET).download(sourceDocument.storage_path);
-        if (sourceBlobError || !sourceBlob) {
-          logDbError("Online examination source file download failed:", sourceBlobError);
-          throw new Error("Could not verify the original examination file.");
-        }
-        const html = await sourceBlob.text();
-        const examMatch = html.match(/<script type="application\/json" id="exam-data">([\s\S]*?)<\/script>/);
-        const issuedExam = examMatch ? JSON.parse(examMatch[1]) : null;
-        if (!issuedExam || issuedExam.format !== "JOAT-EXAM-1" ||
-            String(issuedExam.exam_id) !== String(answer.exam_id) ||
-            String(issuedExam.student_id) !== String(answer.student_id)) {
-          return json({ error: "The answer file examination or student identity does not match the issued paper." }, 403);
-        }
-        const { data: teacher, error: teacherError } = await db
-          .from("portal_accounts").select("reference_id").eq("id", sourceDelivery.sender_id).maybeSingle();
-        if (teacherError || !teacher || references.length !== 1 || references[0] !== teacher.reference_id) {
-          return json({ error: "Completed answers must be returned to the teacher who issued the examination." }, 403);
-        }
-      } catch (error) {
-        if (error instanceof Error && error.message.startsWith("Could not verify")) throw error;
-        return json({ error: "A completed answer file could not be matched to its original examination." }, 400);
-      }
-    }
-  }
-
-
-  if (["attendance", "assessment", "behaviour"].includes(type) && files.some((file) => !isXlsx(file))) {
-    return json({ error: "This category accepts Excel .xlsx files only." }, 400);
+  if (
+    ["attendance", "assessment", "behaviour"].includes(type) &&
+    files.some((file) => !isXlsx(file))
+  ) {
+    return json({
+      error: "This document category accepts XLSX files only.",
+    }, 400);
   }
 
   const { data: recipients, error: recipientError } = await db
@@ -449,13 +374,12 @@ async function uploadBatch(
     // is immediately associated with the correct recipient.
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      const originalFilename = file.name;
-      const storageFilename = safeStorageFilename(originalFilename);
+      const filename = safeFilename(file.name);
 
       const path =
-        `${accountId}/${batch.id}/${crypto.randomUUID()}-${storageFilename}`;
+        `${accountId}/${batch.id}/${crypto.randomUUID()}-${filename}`;
 
-      const mimeType = isPdf(file) ? "application/pdf" : isExamHtml(file) ? "text/html" : isExamAnswers(file) ? "application/json" : XLSX_MIME;
+      const mimeType = isPdf(file) ? "application/pdf" : XLSX_MIME;
 
       const { error: storageError } = await db.storage
         .from(BUCKET)
@@ -477,7 +401,7 @@ async function uploadBatch(
           batch_id: batch.id,
           sender_id: accountId,
           storage_path: path,
-          original_filename: originalFilename,
+          original_filename: filename,
           mime_type: mimeType,
           size_bytes: file.size,
           document_type: type,
@@ -495,7 +419,7 @@ async function uploadBatch(
       }
 
       const assignedRecipients =
-        ["marked", "report", "online_answers", "prepared"].includes(type)
+        type === "marked" || type === "report"
           ? [orderedRecipients[i]]
           : orderedRecipients;
 
@@ -1250,6 +1174,188 @@ async function updateComplaintStatus(complaintId: string, status: string, server
 }
 
 // Main API entry point.
+// ----------------------------------------
+// JOAT REPORTPRO ONLINE EXAMINATIONS
+// ----------------------------------------
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function validExamPayload(value: unknown) {
+  if (!isPlainObject(value) || value.format !== "JOAT-EXAM-1") return false;
+  if (typeof value.exam_id !== "string" || !value.exam_id.trim() || value.exam_id.length > 120) return false;
+  if (typeof value.student_id !== "string" || !value.student_id.trim() || value.student_id.length > 60) return false;
+  if (typeof value.student_name !== "string" || !value.student_name.trim() || value.student_name.length > 160) return false;
+  if (typeof value.title !== "string" || !value.title.trim() || value.title.length > 200) return false;
+  if (typeof value.subject !== "string" || value.subject.length > 160) return false;
+  if (!Number.isInteger(Number(value.duration_minutes)) || Number(value.duration_minutes) < 1 || Number(value.duration_minutes) > 600) return false;
+  if (!Array.isArray(value.questions) || value.questions.length < 1 || value.questions.length > 250) return false;
+  return value.questions.every((q, index) => isPlainObject(q)
+    && Number(q.number) === index + 1
+    && typeof q.type === "string" && q.type.length <= 80
+    && typeof q.prompt === "string" && q.prompt.length <= 12000
+    && Number.isFinite(Number(q.marks)) && Number(q.marks) >= 0 && Number(q.marks) <= 100
+    && (q.options === undefined || (Array.isArray(q.options) && q.options.length <= 12
+      && q.options.every((o) => typeof o === "string" && o.length <= 2000)))
+  );
+}
+
+async function publishOnlineExams(accountId: string, rawPapers: unknown) {
+  if (!Array.isArray(rawPapers) || rawPapers.length < 1 || rawPapers.length > 100) {
+    return json({ error: "Select between 1 and 100 generated HTML examination papers." }, 400);
+  }
+  const papers = rawPapers as unknown[];
+  const refs = papers.map((paper) => isPlainObject(paper) && isPlainObject(paper.exam)
+    ? String(paper.exam.student_id || "").trim() : "");
+  if (refs.some((ref) => !ref) || new Set(refs).size !== refs.length) {
+    return json({ error: "Each HTML paper must contain a unique student ID." }, 400);
+  }
+
+  const { data: accounts, error: accountError } = await db.from("portal_accounts")
+    .select("id,reference_id,account_name,deleted_at,is_suspended")
+    .in("reference_id", refs);
+  if (accountError) {
+    logDbError("Online examination recipient lookup failed:", accountError);
+    throw new Error("Could not verify the student accounts.");
+  }
+  const byReference = new Map((accounts || []).map((a: any) => [String(a.reference_id), a]));
+  const missing = refs.filter((ref) => !byReference.has(ref));
+  if (missing.length) return json({ error: `No active portal account was found for: ${missing.join(", ")}` }, 400);
+
+  const rows: Record<string, unknown>[] = [];
+  for (const paper of papers) {
+    if (!isPlainObject(paper) || !validExamPayload(paper.exam)) {
+      return json({ error: "One or more HTML papers contain an unsupported or invalid JOAT examination format." }, 400);
+    }
+    const exam = paper.exam as Record<string, any>;
+    const student: any = byReference.get(String(exam.student_id).trim());
+    if (!student || student.deleted_at || student.is_suspended) {
+      return json({ error: `Student account ${exam.student_id} is not active.` }, 400);
+    }
+    // Store only the public question data. Ignore any extra properties in the source HTML.
+    const publicPayload = {
+      format: "JOAT-EXAM-1",
+      exam_id: exam.exam_id.trim(),
+      student_id: exam.student_id.trim(),
+      student_name: exam.student_name.trim(),
+      title: exam.title.trim(),
+      subject: exam.subject.trim(),
+      instructions: typeof exam.instructions === "string" ? exam.instructions.slice(0, 4000) : "",
+      duration_minutes: Number(exam.duration_minutes),
+      questions: exam.questions.map((q: any, index: number) => ({
+        number: index + 1,
+        type: q.type,
+        prompt: q.prompt,
+        options: Array.isArray(q.options) ? q.options : [],
+        marks: Number(q.marks),
+      })),
+    };
+    rows.push({
+      created_by: accountId,
+      student_account_id: student.id,
+      exam_id: publicPayload.exam_id,
+      student_reference: publicPayload.student_id,
+      student_name: publicPayload.student_name,
+      title: publicPayload.title,
+      subject: publicPayload.subject,
+      duration_minutes: publicPayload.duration_minutes,
+      exam_payload: publicPayload,
+    });
+  }
+
+  const { data, error } = await db.from("portal_online_exams").insert(rows)
+    .select("id,exam_id,student_reference,student_name,title,subject,status,created_at");
+  if (error) {
+    if (error.code === "23505") return json({ error: "At least one student already has this examination assigned. Remove the existing assignment before publishing again." }, 409);
+    logDbError("Online examination publish failed:", error);
+    throw new Error("The examination papers could not be published.");
+  }
+  return json({ success: true, published: data?.length || 0, assignments: data || [] });
+}
+
+async function listStudentOnlineExams(accountId: string) {
+  const { data, error } = await db.from("portal_online_exams")
+    .select("id,exam_id,student_reference,student_name,title,subject,duration_minutes,status,created_at,submitted_at")
+    .eq("student_account_id", accountId).order("created_at", { ascending: false });
+  if (error) throw new Error("Could not load your examinations.");
+  return json({ exams: data || [] });
+}
+
+async function getStudentOnlineExam(accountId: string, assignmentId: string) {
+  const { data, error } = await db.from("portal_online_exams")
+    .select("id,exam_payload,status,submitted_at")
+    .eq("id", assignmentId).eq("student_account_id", accountId).maybeSingle();
+  if (error) throw new Error("Could not load the examination.");
+  if (!data) return json({ error: "This examination is not assigned to your account." }, 404);
+  return json({ exam: data });
+}
+
+async function submitStudentOnlineExam(accountId: string, assignmentId: string, raw: unknown, serverNow: Date) {
+  if (!isPlainObject(raw) || raw.format !== "JOAT-EXAM-1" || typeof raw.exam_id !== "string"
+      || typeof raw.student_id !== "string" || !isPlainObject(raw.answers)) {
+    return json({ error: "Invalid JOAT examination answer data." }, 400);
+  }
+  const { data: assignment, error: lookupError } = await db.from("portal_online_exams")
+    .select("id,exam_id,student_reference,exam_payload,status")
+    .eq("id", assignmentId).eq("student_account_id", accountId).maybeSingle();
+  if (lookupError) throw new Error("Could not verify the examination assignment.");
+  if (!assignment) return json({ error: "This examination is not assigned to your account." }, 404);
+  if (assignment.status === "submitted") return json({ error: "This examination has already been submitted." }, 409);
+  if (raw.exam_id !== assignment.exam_id || raw.student_id !== assignment.student_reference) {
+    return json({ error: "The answer file does not match this student and examination." }, 400);
+  }
+  const validNumbers = new Set((assignment.exam_payload.questions || []).map((q: any) => String(q.number)));
+  const answerEntries = Object.entries(raw.answers);
+  if (answerEntries.length > validNumbers.size || answerEntries.some(([key, value]) => !validNumbers.has(key)
+      || typeof value !== "string" || value.length > 12000)) {
+    return json({ error: "The submitted answers contain an invalid question number or answer." }, 400);
+  }
+  const answerPayload = {
+    format: "JOAT-EXAM-1",
+    exam_id: assignment.exam_id,
+    student_id: assignment.student_reference,
+    answers: raw.answers,
+  };
+  const submittedAt = serverNow.toISOString();
+  const { error: insertError } = await db.from("portal_online_exam_submissions").insert({
+    exam_assignment_id: assignment.id,
+    exam_id: assignment.exam_id,
+    student_reference: assignment.student_reference,
+    answer_payload: answerPayload,
+    submitted_at: submittedAt,
+  });
+  if (insertError) {
+    if (insertError.code === "23505") return json({ error: "This examination has already been submitted." }, 409);
+    logDbError("Online examination submission failed:", insertError);
+    throw new Error("Your answers could not be submitted. Please try again.");
+  }
+  const { error: updateError } = await db.from("portal_online_exams")
+    .update({ status: "submitted", submitted_at: submittedAt }).eq("id", assignment.id).eq("status", "assigned");
+  if (updateError) throw new Error("Answers were received, but the examination status could not be updated. Contact your teacher.");
+  return json({ success: true, submitted_at: submittedAt });
+}
+
+async function listTeacherOnlineExamResults(accountId: string) {
+  const { data: assignments, error } = await db.from("portal_online_exams")
+    .select("id,exam_id,student_reference,student_name,title,subject,status,created_at,submitted_at")
+    .eq("created_by", accountId).order("created_at", { ascending: false });
+  if (error) throw new Error("Could not load published examinations.");
+  const ids = (assignments || []).map((row: any) => row.id);
+  let submissions: any[] = [];
+  if (ids.length) {
+    const result = await db.from("portal_online_exam_submissions")
+      .select("exam_assignment_id,answer_payload,submitted_at").in("exam_assignment_id", ids);
+    if (result.error) throw new Error("Could not load submitted answers.");
+    submissions = result.data || [];
+  }
+  const byAssignment = new Map(submissions.map((s: any) => [s.exam_assignment_id, s]));
+  return json({ assignments: (assignments || []).map((a: any) => ({
+    ...a,
+    submission: byAssignment.get(a.id) || null,
+  })) });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -1316,6 +1422,27 @@ Deno.serve(async (req: Request) => {
     const action = String(body.action || "");
 
     switch (action) {
+      case "online-exam-publish":
+        if (!auth.account.is_admin && auth.account.can_publish_exams !== true) {
+          return json({ error: "Teacher examination-publishing permission is required." }, 403);
+        }
+        return await publishOnlineExams(accountId, body.papers);
+
+      case "online-exam-list":
+        return await listStudentOnlineExams(accountId);
+
+      case "online-exam-get":
+        return await getStudentOnlineExam(accountId, String(body.assignment_id || ""));
+
+      case "online-exam-submit":
+        return await submitStudentOnlineExam(accountId, String(body.assignment_id || ""), body.answer_payload, serverNow);
+
+      case "online-exam-results":
+        if (!auth.account.is_admin && auth.account.can_publish_exams !== true) {
+          return json({ error: "Teacher examination-publishing permission is required." }, 403);
+        }
+        return await listTeacherOnlineExamResults(accountId);
+
       case "list":
         return await listDocuments(
           accountId,
