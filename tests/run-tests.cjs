@@ -116,7 +116,10 @@ async function main() {
   assert.match(documentsFunction, /if \(type === "question"\) return isHtml\(file\)/);
   assert.match(documentsFunction, /\["prepared", "marked", "report"\]\.includes\(type\)\) return isPdf\(file\)/);
   assert.match(documentsFunction, /type === "question"\s*\? "text\/html"/);
-  assert.match(dashboard, /function showHtmlDocument/);
+  assert.match(dashboard, /async function showHtmlDocument/);
+  assert.match(dashboard, /frame\.srcdoc = html/);
+  assert.match(dashboard, /allow-scripts allow-modals allow-downloads/);
+  assert.match(dashboard, /await showHtmlDocument\(doc\.original_filename, result\.url\)/);
   assert.match(dashboard, /fileInput\.accept = "\.html,\.htm,text\/html"/);
   assert.match(read("dashboard.html"), /Examination questions \(HTML\)/);
   assert.match(read("dashboard.html"), /Prepared examination \(PDF\)/);

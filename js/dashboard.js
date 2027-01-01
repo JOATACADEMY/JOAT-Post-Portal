@@ -502,24 +502,68 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     }
 
-    function showHtmlDocument(title, url) {
-        if (!viewer || !viewContent || !viewTitle) throw new Error("The HTML viewer is unavailable.");
-        viewTitle.textContent = title;
+    async function showHtmlDocument(title, url) {
+        if (!viewer || !viewContent || !viewTitle) {
+            throw new Error("The HTML viewer is unavailable.");
+        }
+
+        viewTitle.textContent = title || "HTML examination";
         viewContent.replaceChildren();
         if (viewActions) viewActions.replaceChildren();
+
         const note = document.createElement("p");
-        note.textContent = "HTML examination preview. The paper is displayed in an isolated frame.";
+        note.textContent = "Loading HTML examination...";
         const frame = document.createElement("iframe");
         frame.title = title || "HTML examination question paper";
-        frame.src = url;
-        frame.setAttribute("sandbox", "allow-scripts");
+
+        // Keep uploaded HTML isolated from the portal. Scripts are required by
+        // ReportPro examination papers; downloads and the print dialog are
+        // required for students to save their answer JSON or print to PDF.
+        // Do not add allow-same-origin: uploaded HTML must not access the
+        // portal's DOM, cookies, or authenticated storage.
+        frame.setAttribute("sandbox", "allow-scripts allow-modals allow-downloads");
         frame.referrerPolicy = "no-referrer";
         frame.style.width = "100%";
-        frame.style.minHeight = "70vh";
+        frame.style.minHeight = "75vh";
         frame.style.border = "1px solid #d5dce5";
         frame.style.background = "#fff";
+
         viewContent.append(note, frame);
         viewer.hidden = false;
+
+        try {
+            // Some older uploaded objects were stored with text/plain or
+            // application/octet-stream metadata. Navigating the iframe
+            // directly then displays the HTML source instead of rendering
+            // the examination. Fetch the bytes and place the source in
+            // srcdoc, which is parsed as HTML regardless of Storage metadata.
+            const response = await fetch(url, {
+                method: "GET",
+                credentials: "omit",
+                referrerPolicy: "no-referrer"
+            });
+            if (!response.ok) {
+                throw new Error(`The examination file could not be loaded (HTTP ${response.status}).`);
+            }
+
+            const html = await response.text();
+            if (!html.trim()) {
+                throw new Error("The examination file is empty.");
+            }
+            if (html.length > 12 * 1024 * 1024) {
+                throw new Error("The HTML examination is too large to preview (maximum 12 MiB).");
+            }
+
+            // Setting srcdoc forces HTML parsing even if the object metadata
+            // incorrectly labels the file as plain text.
+            frame.srcdoc = html;
+            note.textContent = "HTML examination preview. The paper is displayed in an isolated frame.";
+        } catch (error) {
+            frame.remove();
+            note.textContent = `Unable to display this HTML examination. ${error.message || "Please check your connection and try again."}`;
+            note.className = "pdf-error";
+            throw error;
+        }
     }
 
     async function showDocument(title, url, delivery = null) {
@@ -840,7 +884,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 if (!result.url) throw new Error("No document link was returned.");
                 const name = (doc.original_filename || "").toLowerCase();
                 if (name.endsWith(".html") || name.endsWith(".htm")) {
-                    showHtmlDocument(doc.original_filename, result.url);
+                    await showHtmlDocument(doc.original_filename, result.url);
                 } else if (name.endsWith(".pdf")) {
                     await showDocument(doc.original_filename, result.url, direction === "incoming" && ["question", "prepared"].includes(doc.document_type) && item.status !== "returned" && other.reference_id ? {id:item.id, reference:other.reference_id} : null);
                 } else if (name.endsWith(".xlsx")) {
