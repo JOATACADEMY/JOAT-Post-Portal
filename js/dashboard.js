@@ -177,7 +177,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     if (exam.format !== "JOAT-EXAM-1" || !exam.exam_id || !exam.student_id || !Array.isArray(exam.questions)) {
                         throw new Error(`${file.name} is not a supported JOAT ReportPro examination paper.`);
                     }
-                    resolve({ exam, original_filename: file.name });
+                    resolve({ exam });
                 } catch (error) { reject(error); }
             };
             reader.readAsText(file);
@@ -263,6 +263,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const instructions = document.createElement("p"); instructions.textContent = exam.instructions || "Answer all questions.";
         const warning = document.createElement("p"); warning.className = "exam-notice"; warning.textContent = "Once you submit, you cannot change your answers. Do not close this page before submission.";
         const clock = document.createElement("p"); clock.className = "exam-clock"; clock.setAttribute("role", "timer");
+        const lockKey = `joat-exam-started:${assignmentId}`;
         const start = examButton("Start Examination", () => begin());
         const questions = document.createElement("div"); questions.hidden = true;
         const submit = examButton("Submit Answers", () => finishAndSubmit()); submit.hidden = true;
@@ -298,6 +299,17 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
         function begin() {
             if (started) return;
+            try {
+                if (localStorage.getItem(lockKey)) {
+                    start.disabled = true;
+                    warning.textContent = "This examination has already been started on this browser. Contact your teacher.";
+                    return;
+                }
+                localStorage.setItem(lockKey, new Date().toISOString());
+            } catch (_) {
+                warning.textContent = "Browser storage is unavailable. Please contact your teacher.";
+                return;
+            }
             started = true; deadline = Date.now() + Number(exam.duration_minutes || 60) * 60000;
             start.hidden = true; questions.hidden = false; submit.hidden = false;
             tick(); activeExamTimer = setInterval(tick, 500);
@@ -309,34 +321,21 @@ document.addEventListener("DOMContentLoaded", async () => {
             submitting = true; stopExamTimer(); lockInputs(); submit.disabled = true; submit.textContent = "Submitting...";
             const answerPayload = { format: "JOAT-EXAM-1", exam_id: exam.exam_id, student_id: exam.student_id, answers: collectAnswers() };
             try {
-                if (typeof window.html2pdf !== "function") throw new Error("The PDF converter did not load. Refresh the page and try again.");
-                examWorkspace.classList.add("exam-pdf-capture");
-                const pdfOptions = {
-                    margin: [10, 10, 12, 10],
-                    filename: "submission.pdf",
-                    image: { type: "jpeg", quality: 0.98 },
-                    html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false },
-                    jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-                    pagebreak: { mode: ["css", "legacy"] }
-                };
-                const pdfBlob = await window.html2pdf().set(pdfOptions).from(examWorkspace).outputPdf("blob");
-                examWorkspace.classList.remove("exam-pdf-capture");
-                if (pdfBlob.size > 9 * 1024 * 1024) throw new Error("The generated PDF is larger than 9 MB. Reduce large images or contact your teacher.");
-                const bytes = new Uint8Array(await pdfBlob.arrayBuffer());
-                let binary = "";
-                for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-                const pdfBase64 = btoa(binary);
-                await documentRequest("online-exam-submit", { assignment_id: assignmentId, answer_payload: answerPayload, pdf_base64: pdfBase64 });
+                await documentRequest("online-exam-submit", { assignment_id: assignmentId, answer_payload: answerPayload });
                 examWorkspace.textContent = "Your examination has been submitted successfully. Your answers are now available to your teacher in JOAT ReportPro.";
                 app.showMessage("Examination submitted successfully.", "success");
                 await loadStudentExams();
             } catch (error) {
-                examWorkspace.classList.remove("exam-pdf-capture");
                 submitting = false; submit.disabled = false; submit.textContent = "Submit Answers";
-                questions.querySelectorAll("input,textarea").forEach(control => control.disabled = false);
                 showError(error);
             }
         }
+        try {
+            if (localStorage.getItem(lockKey)) {
+                start.disabled = true;
+                warning.textContent = "This examination has already been started on this browser. Contact your teacher.";
+            }
+        } catch (_) { start.disabled = true; warning.textContent = "Browser storage is unavailable. Contact your teacher."; }
         clock.textContent = `Time allowed: ${exam.duration_minutes || 60} minutes`;
         examWorkspace.append(heading, meta, instructions, warning, clock, start, questions, submit);
     }
@@ -353,15 +352,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
 
-    async function downloadExamPdf(assignment) {
-        const result = await documentRequest("online-exam-download", { assignment_id: assignment.id });
-        if (!result.url) throw new Error("The PDF download link is unavailable.");
-        const link = document.createElement("a");
-        link.href = result.url;
-        link.download = result.filename || "examination-submission.pdf";
-        document.body.appendChild(link); link.click(); link.remove();
-    }
-
     async function loadTeacherExamResults() {
         if (!examTeacherResults) return;
         examTeacherResults.textContent = "Loading published papers...";
@@ -372,49 +362,19 @@ document.addEventListener("DOMContentLoaded", async () => {
                 examTeacherResults.textContent = "You have not published any online examination papers yet.";
                 return;
             }
-            const submitted = (result.assignments || []).filter(item => item.submission?.pdf_storage_path);
-            if (submitted.length) {
-                const toolbar = document.createElement("div"); toolbar.className = "bar exam-download-toolbar";
-                const selectLabel = document.createElement("label"); selectLabel.className = "exam-select-all-label";
-                const selectAll = document.createElement("input"); selectAll.type = "checkbox"; selectAll.checked = true;
-                selectLabel.append(selectAll, document.createTextNode(" Select All"));
-                const downloadSelected = examButton("Download Selected PDFs", async () => {
-                    const chosen = submitted.filter(item => checkboxes.get(item.id)?.checked);
-                    if (!chosen.length) return app.showMessage("Select at least one submission to download.", "error");
-                    downloadSelected.disabled = true;
-                    try {
-                        for (const item of chosen) await downloadExamPdf(item);
-                    } catch (error) { showError(error); }
-                    finally { downloadSelected.disabled = false; }
-                });
-                const checkboxes = new Map();
-                selectAll.addEventListener("change", () => checkboxes.forEach(box => box.checked = selectAll.checked));
-                toolbar.append(selectLabel, downloadSelected); examTeacherResults.appendChild(toolbar);
-                submitted.forEach(item => {
-                    const card = document.createElement("article"); card.className = "document-card online-exam-card";
-                    const heading = document.createElement("h4"); heading.textContent = `${item.title} — ${item.student_name}`;
-                    const detail = document.createElement("p"); detail.textContent = `${item.subject} · Student ID: ${item.student_reference} · Submitted`;
-                    const selectLabel = document.createElement("label"); selectLabel.className = "exam-submission-select";
-                    const box = document.createElement("input"); box.type = "checkbox"; box.checked = true; checkboxes.set(item.id, box);
-                    selectLabel.append(box, document.createTextNode(" Include in download"));
-                    const submittedAt = document.createElement("p"); submittedAt.textContent = `Submitted: ${new Date(item.submission.submitted_at).toLocaleString()}`;
-                    const filename = document.createElement("p"); filename.className = "muted"; filename.textContent = `PDF: ${item.submission.pdf_filename}`;
-                    card.append(heading, detail, submittedAt, filename, selectLabel,
-                        examButton("Download PDF", () => downloadExamPdf(item).catch(showError)),
-                        examButton("Download JSON for ReportPro", () => downloadJsonAnswer(item)));
-                    examTeacherResults.appendChild(card);
-                });
-                const updateSelectAll = () => { selectAll.checked = [...checkboxes.values()].every(box => box.checked); selectAll.indeterminate = [...checkboxes.values()].some(box => box.checked) && !selectAll.checked; };
-                checkboxes.forEach(box => box.addEventListener("change", updateSelectAll));
-            }
-            (result.assignments || []).filter(item => !item.submission?.pdf_storage_path).forEach(item => {
+            result.assignments.forEach(item => {
                 const card = document.createElement("article"); card.className = "document-card online-exam-card";
                 const heading = document.createElement("h4"); heading.textContent = `${item.title} — ${item.student_name}`;
                 const detail = document.createElement("p"); detail.textContent = `${item.subject} · Student ID: ${item.student_reference} · ${item.status}`;
-                const pending = document.createElement("p"); pending.textContent = "Waiting for student submission.";
-                card.append(heading, detail, pending); examTeacherResults.appendChild(card);
+                card.append(heading, detail);
+                if (item.submission?.answer_payload) {
+                    const submitted = document.createElement("p"); submitted.textContent = `Submitted: ${new Date(item.submission.submitted_at).toLocaleString()}`;
+                    card.append(submitted, examButton("Download JSON Answer for ReportPro", () => downloadJsonAnswer(item)));
+                } else {
+                    const pending = document.createElement("p"); pending.textContent = "Waiting for student submission."; card.appendChild(pending);
+                }
+                examTeacherResults.appendChild(card);
             });
-            if (!result.assignments.some(item => item.submission?.pdf_storage_path)) examTeacherResults.textContent = "No PDF submissions have been received yet.";
         } catch (error) { examTeacherResults.textContent = "Could not load examination results."; showError(error); }
     }
 
@@ -434,7 +394,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Edit a local workbook copy. Nothing is uploaded until the user sends it.
     async function showExcelDocument(title, url) {
         if (!viewer || !viewContent || !viewTitle || !window.XLSX) throw new Error("Excel viewer unavailable.");
-        viewTitle.textContent = title;
+        viewTitle.textContent = String(title || "Document").replace(/\.(xlsx|html?|pdf)$/i, "");
         viewContent.textContent = "Loading Excel document...";
         if (viewActions) viewActions.replaceChildren();
         viewer.hidden = false;
@@ -579,7 +539,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         // required for students to save their answer JSON or print to PDF.
         // Do not add allow-same-origin: uploaded HTML must not access the
         // portal's DOM, cookies, or authenticated storage.
-        frame.setAttribute("sandbox", "allow-scripts allow-modals allow-downloads");
+        frame.setAttribute("sandbox", "allow-scripts allow-modals");
         frame.referrerPolicy = "no-referrer";
         frame.style.width = "100%";
         frame.style.minHeight = "75vh";
@@ -626,7 +586,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     async function showDocument(title, url, delivery = null) {
         if (!viewer || !viewContent || !viewTitle) throw new Error("The in-app PDF viewer is unavailable.");
-        viewTitle.textContent = title; viewContent.replaceChildren();
+        viewTitle.textContent = String(title || "Document").replace(/\.(xlsx|html?|pdf)$/i, ""); viewContent.replaceChildren();
         if (viewActions) viewActions.replaceChildren();
         viewer.hidden = false;
         const status = document.createElement("p"); status.textContent = "Loading PDF…"; viewContent.append(status);
@@ -694,7 +654,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 pageLabel.textContent=`Page ${n} of ${pdf.numPages}`;previous.disabled=n<=1;next.disabled=n>=pdf.numPages;
             }
             if(editable && viewActions){
-                const makeFile=async()=>{const blob=await exportAnsweredPdf(pdf,answers);if(blob.size>10*1024*1024)throw new Error("Completed PDF exceeds the 10 MiB upload limit.");return new File([blob],`Completed-${title}`,{type:"application/pdf"});};
+                const makeFile=async()=>{const blob=await exportAnsweredPdf(pdf,answers);if(blob.size>10*1024*1024)throw new Error("Completed PDF exceeds the 10 MiB upload limit.");return new File([blob],title.replace(/\.(html?|pdf)$/i, "") + ".pdf",{type:"application/pdf"});};
                 const save=createButton("Download completed PDF",async()=>{if(busy)return;busy=true;save.disabled=true;try{const file=await makeFile();const u=URL.createObjectURL(file);const a=document.createElement("a");a.href=u;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),60000);}catch(e){showError(e);}finally{busy=false;save.disabled=false;}});
                 const send=createButton("Send completed script",async()=>{if(busy)return;busy=true;send.disabled=true;save.disabled=true;try{
                     const file=await makeFile(), form=new FormData();form.set("action","upload");form.set("type","marked");form.set("targets",delivery.reference);form.append("files",file,file.name);
@@ -919,7 +879,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         );
 
         const heading = document.createElement("h3");
-        heading.textContent = doc.original_filename || "Document";
+        heading.textContent = (doc.original_filename || "Document").replace(/\.(xlsx|html?|pdf)$/i, "");
 
         const details = document.createElement("p");
 
@@ -955,30 +915,37 @@ document.addEventListener("DOMContentLoaded", async () => {
                 showError(error);
             }
         }));
-        // Download document
-
-        card.appendChild(createButton("Download", async () => {
-            try {
-                const result = await documentRequest("download", {
-                    document_id: item.document_id
-                });
-
-                if (!result.url) {
-                    throw new Error("No download link was returned.");
+        // Download only selected PDF and Excel documents. HTML remains view-only.
+        const filename = doc.original_filename || "";
+        if (/\.(pdf|xlsx)$/i.test(filename)) {
+            const feedback = document.createElement("p");
+            feedback.className = "document-action-message";
+            feedback.setAttribute("role", "status");
+            const download = createButton("Download", async () => {
+                if (!selection.checked) {
+                    feedback.textContent = "Select this document before downloading.";
+                    return;
                 }
-
-                const link = document.createElement("a");
-                link.href = result.url;
-                link.target = "_blank";
-                link.rel = "noopener noreferrer";
-                link.download = doc.original_filename || "document";
-                document.body.appendChild(link);
-                link.click();
-                link.remove();
-            } catch (error) {
-                showError(error);
-            }
-        }));
+                download.disabled = true;
+                feedback.textContent = "Preparing download…";
+                try {
+                    const result = await documentRequest("download", { document_id: item.document_id });
+                    if (!result.url) throw new Error("No download link was returned.");
+                    const response = await fetch(result.url);
+                    if (!response.ok) throw new Error("Download failed. Please try again.");
+                    const blob = await response.blob();
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement("a");
+                    link.href = url; link.download = filename;
+                    document.body.appendChild(link); link.click(); link.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 60000);
+                    feedback.textContent = "Download started.";
+                } catch (error) {
+                    feedback.textContent = error.message || "Download failed. Please try again.";
+                } finally { download.disabled = false; }
+            });
+            card.append(download, feedback);
+        }
 
         // Mark incoming document as received
 
