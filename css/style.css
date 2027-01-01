@@ -76,3 +76,12 @@ input:focus { outline:2px solid #8bb8e5; border-color:#164b83; }
 /* In-app PDF.js viewer */
 .pdf-toolbar{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding:10px;background:#e8eef6;border:1px solid #cbd5e1;border-radius:8px;margin:10px 0}.pdf-toolbar button{min-width:42px}.pdf-page-label{font-weight:700;padding:0 8px}.pdf-page-stage{width:100%;max-height:75vh;overflow:auto;display:flex;justify-content:center;align-items:flex-start;padding:10px;background:#64748b;border-radius:8px;-webkit-overflow-scrolling:touch}.pdf-page-canvas{display:block;max-width:none;background:white;box-shadow:0 2px 12px #0004}.pdf-error{padding:12px;background:#fff1cc;border-radius:8px}.password-visibility{display:flex;align-items:center;gap:9px}.password-visibility input{width:auto;margin:0}
 @media(max-width:650px){.pdf-page-stage{max-height:68vh;padding:5px}.pdf-toolbar{gap:4px}.pdf-toolbar button{padding:9px 11px}}
+
+/* Answer tools: page coordinates stay aligned at every zoom level. */
+.pdf-page-stage{display:block;text-align:left;overflow:auto}
+.pdf-answer-sheet{position:relative;margin:0 auto;flex:none;background:white}
+.pdf-answer-sheet .pdf-page-canvas{width:100%;height:100%;box-shadow:none}
+.pdf-answer-overlay{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:manipulation}
+.pdf-answer-controls{padding:8px;border:1px solid #cbd5e1;border-radius:8px;margin:8px 0;background:#f5f8fc}
+.pdf-answer-controls button[aria-pressed="true"]{background:#0d355e;outline:2px solid #6ba4e4}
+.pdf-answer-controls input{max-width:420px}

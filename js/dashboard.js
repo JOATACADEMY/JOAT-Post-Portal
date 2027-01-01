@@ -225,81 +225,140 @@ document.addEventListener("DOMContentLoaded", async () => {
         viewContent.replaceChildren(note, controls, area);
         render();
     }
-    async function showDocument(title, url) {
-        if (!viewer || !viewContent || !viewTitle) {
-            throw new Error("The in-app PDF viewer is unavailable.");
+    // Create a portable PDF from rendered pages and the learner's answer marks.
+    // Pages are flattened to images so the answers remain visible in any PDF reader.
+    async function exportAnsweredPdf(pdf, answers) {
+        const encoder = new TextEncoder(), chunks = [], offsets = [0];
+        let length = 0;
+        const add = data => { const b = typeof data === "string" ? encoder.encode(data) : data; chunks.push(b); length += b.length; };
+        const obj = (id, body) => { offsets[id] = length; add(`${id} 0 obj\n`); add(body); add("\nendobj\n"); };
+        add("%PDF-1.4\n");
+        obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+        const ids = Array.from({length: pdf.numPages}, (_, i) => 3 + i * 3);
+        obj(2, `<< /Type /Pages /Count ${pdf.numPages} /Kids [${ids.map(id => `${id} 0 R`).join(" ")}] >>`);
+        for (let n = 1; n <= pdf.numPages; n++) {
+            const page = await pdf.getPage(n), base = page.getViewport({scale: 1});
+            const vp = page.getViewport({scale: 1.5});
+            const c = document.createElement("canvas"); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+            const ctx = c.getContext("2d", {alpha:false});
+            await page.render({canvasContext:ctx, viewport:vp}).promise;
+            drawAnswers(ctx, answers[n] || [], c.width, c.height);
+            const blob = await new Promise(resolve => c.toBlob(resolve, "image/jpeg", .86));
+            if (!blob) throw new Error("Could not prepare a PDF page.");
+            const jpeg = new Uint8Array(await blob.arrayBuffer()), id = ids[n-1];
+            obj(id, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${base.width} ${base.height}] /Resources << /XObject << /Im ${id+1} 0 R >> >> /Contents ${id+2} 0 R >>`);
+            offsets[id+1] = length; add(`${id+1} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`); add(jpeg); add("\nendstream\nendobj\n");
+            const stream = `q ${base.width} 0 0 ${base.height} 0 0 cm /Im Do Q`;
+            obj(id+2, `<< /Length ${encoder.encode(stream).length} >>\nstream\n${stream}\nendstream`);
+            c.width = c.height = 0;
         }
+        const xref = length, count = offsets.length;
+        add(`xref\n0 ${count}\n0000000000 65535 f \n`);
+        for (let i=1;i<count;i++) add(`${String(offsets[i]).padStart(10,"0")} 00000 n \n`);
+        add(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+        return new Blob(chunks, {type:"application/pdf"});
+    }
 
-        viewTitle.textContent = title;
-        viewContent.replaceChildren();
+    function drawAnswers(ctx, marks, width, height) {
+        for (const mark of marks) {
+            const x = mark.x * width, y = mark.y * height, size = width * .025;
+            ctx.save(); ctx.fillStyle = "#1356b4"; ctx.strokeStyle = "#1356b4";
+            ctx.lineWidth = Math.max(2, size * .12); ctx.lineCap = "round";
+            if (mark.kind === "choice") {
+                ctx.beginPath(); ctx.moveTo(x-size*.4,y); ctx.lineTo(x-size*.1,y+size*.35); ctx.lineTo(x+size*.55,y-size*.45); ctx.stroke();
+            } else {
+                ctx.font = `bold ${size}px Arial, sans-serif`; ctx.textBaseline = "middle";
+                const textWidth = ctx.measureText(mark.text).width;
+                ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillRect(x-2,y-size*.6,textWidth+4,size*1.2);
+                ctx.fillStyle = "#1356b4"; ctx.fillText(mark.text,x,y);
+            }
+            ctx.restore();
+        }
+    }
+
+    async function showDocument(title, url, delivery = null) {
+        if (!viewer || !viewContent || !viewTitle) throw new Error("The in-app PDF viewer is unavailable.");
+        viewTitle.textContent = title; viewContent.replaceChildren();
         if (viewActions) viewActions.replaceChildren();
         viewer.hidden = false;
-
-        const status = document.createElement("p");
-        status.textContent = "Loading PDF…";
-        status.setAttribute("role", "status");
-        viewContent.appendChild(status);
-
+        const status = document.createElement("p"); status.textContent = "Loading PDF…"; viewContent.append(status);
         try {
-            // PDF.js renders pages into canvases instead of relying on the
-            // phone's built-in PDF iframe, which can show a blank page.
             const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");
-            pdfjs.GlobalWorkerOptions.workerSrc =
-                "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
-
-            const response = await fetch(url, { credentials: "omit" });
+            pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+            const response = await fetch(url, {credentials:"omit"});
             if (!response.ok) throw new Error(`PDF download failed (${response.status}).`);
-            const bytes = await response.arrayBuffer();
-            const pdf = await pdfjs.getDocument({ data: bytes }).promise;
-
-            let pageNumber = 1;
-            let scale = 1.15;
-            const toolbar = document.createElement("div");
-            toolbar.className = "pdf-toolbar";
-            const previous = createButton("Previous", () => { pageNumber = Math.max(1, pageNumber - 1); renderPage(); });
-            const next = createButton("Next", () => { pageNumber = Math.min(pdf.numPages, pageNumber + 1); renderPage(); });
-            const zoomOut = createButton("−", () => { scale = Math.max(.5, scale - .15); renderPage(); });
-            const zoomIn = createButton("+", () => { scale = Math.min(3, scale + .15); renderPage(); });
-            const pageLabel = document.createElement("span");
-            pageLabel.className = "pdf-page-label";
-            const canvas = document.createElement("canvas");
-            canvas.className = "pdf-page-canvas";
-            canvas.setAttribute("aria-label", "PDF page");
-            const stage = document.createElement("div");
-            stage.className = "pdf-page-stage";
-            stage.appendChild(canvas);
-            toolbar.append(previous, pageLabel, next, zoomOut, zoomIn);
-            viewContent.replaceChildren(toolbar, stage);
-
-            async function renderPage() {
-                const page = await pdf.getPage(pageNumber);
-                const viewport = page.getViewport({ scale });
-                const context = canvas.getContext("2d", { alpha: false });
-                const ratio = Math.min(window.devicePixelRatio || 1, 2);
-                canvas.width = Math.floor(viewport.width * ratio);
-                canvas.height = Math.floor(viewport.height * ratio);
-                canvas.style.width = `${Math.floor(viewport.width)}px`;
-                canvas.style.height = `${Math.floor(viewport.height)}px`;
-                await page.render({ canvasContext: context, viewport,
-                    transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0] }).promise;
-                pageLabel.textContent = `Page ${pageNumber} of ${pdf.numPages}`;
-                previous.disabled = pageNumber <= 1;
-                next.disabled = pageNumber >= pdf.numPages;
+            const pdf = await pdfjs.getDocument({data:await response.arrayBuffer()}).promise;
+            const editable = !!delivery;
+            let pageNumber = 1, scale = 1.15, mode = "read", busy = false, renderVersion = 0;
+            const answers = {}, toolbar = document.createElement("div"); toolbar.className = "pdf-toolbar";
+            const previous = createButton("Previous", () => { if(pageNumber>1){pageNumber--; renderPage();} });
+            const next = createButton("Next", () => { if(pageNumber<pdf.numPages){pageNumber++; renderPage();} });
+            const zoomOut = createButton("−", () => { scale=Math.max(.5,scale-.15); renderPage(); });
+            const zoomIn = createButton("+", () => { scale=Math.min(3,scale+.15); renderPage(); });
+            const pageLabel = document.createElement("span"); pageLabel.className="pdf-page-label";
+            toolbar.append(previous,pageLabel,next,zoomOut,zoomIn);
+            const stage = document.createElement("div"); stage.className="pdf-page-stage";
+            const sheet = document.createElement("div"); sheet.className="pdf-answer-sheet";
+            const canvas = document.createElement("canvas"); canvas.className="pdf-page-canvas";
+            const overlay = document.createElement("canvas"); overlay.className="pdf-answer-overlay";
+            overlay.setAttribute("aria-label","Tap the page to place an answer");
+            sheet.append(canvas,overlay); stage.append(sheet);
+            const controls = document.createElement("div"); controls.className="pdf-answer-controls";
+            const instruction = document.createElement("p");
+            const textInput = document.createElement("input"); textInput.type="text"; textInput.placeholder="Type your answer first"; textInput.maxLength=250;
+            const modeButtons = [];
+            function setMode(value) {
+                mode=value; textInput.hidden=value!=="text";
+                modeButtons.forEach(([b,m]) => b.setAttribute("aria-pressed",String(m===value)));
+                overlay.style.pointerEvents=value==="read"?"none":"auto";
+                instruction.textContent = value==="choice" ? "Tap the best option on the page to place a tick." : value==="text" ? "Type your answer, then tap the blank space on the page." : "Read the page. Select an answer tool to write on it.";
+            }
+            function redraw() {
+                const ctx=overlay.getContext("2d"); ctx.clearRect(0,0,overlay.width,overlay.height);
+                drawAnswers(ctx,answers[pageNumber]||[],overlay.width,overlay.height);
+            }
+            overlay.addEventListener("click", e => {
+                if (!editable || mode==="read" || busy) return;
+                const r=overlay.getBoundingClientRect(); if(!r.width||!r.height)return;
+                if(mode==="text" && !textInput.value.trim()){instruction.textContent="Enter an answer in the text box first.";textInput.focus();return;}
+                (answers[pageNumber] ||= []).push({kind:mode,x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,text:mode==="text"?textInput.value.trim():""});
+                if(mode==="text")textInput.value=""; redraw();
+            });
+            if(editable){
+                for(const [label,value] of [["Read","read"],["Select option ✓","choice"],["Fill in answer","text"]]){
+                    const b=createButton(label,()=>setMode(value)); modeButtons.push([b,value]); controls.append(b);
+                }
+                controls.append(createButton("Undo last answer",()=>{(answers[pageNumber]||[]).pop();redraw();}),instruction,textInput);
+                setMode("read");
+            }
+            viewContent.replaceChildren(toolbar,...(editable?[controls]:[]),stage);
+            async function renderPage(){
+                const version=++renderVersion, n=pageNumber;
+                const page=await pdf.getPage(n); if(version!==renderVersion)return;
+                const vp=page.getViewport({scale}), ratio=Math.min(window.devicePixelRatio||1,2);
+                // Render offscreen to avoid overlapping PDF.js render tasks on rapid navigation.
+                const tmp=document.createElement("canvas"); tmp.width=Math.floor(vp.width*ratio);tmp.height=Math.floor(vp.height*ratio);
+                await page.render({canvasContext:tmp.getContext("2d",{alpha:false}),viewport:vp,transform:ratio===1?null:[ratio,0,0,ratio,0,0]}).promise;
+                if(version!==renderVersion)return;
+                canvas.width=tmp.width;canvas.height=tmp.height;canvas.getContext("2d").drawImage(tmp,0,0);
+                sheet.style.width=`${vp.width}px`;sheet.style.height=`${vp.height}px`;
+                overlay.width=canvas.width;overlay.height=canvas.height;redraw();
+                pageLabel.textContent=`Page ${n} of ${pdf.numPages}`;previous.disabled=n<=1;next.disabled=n>=pdf.numPages;
+            }
+            if(editable && viewActions){
+                const makeFile=async()=>{const blob=await exportAnsweredPdf(pdf,answers);if(blob.size>10*1024*1024)throw new Error("Completed PDF exceeds the 10 MiB upload limit.");return new File([blob],`Completed-${title}`,{type:"application/pdf"});};
+                const save=createButton("Download completed PDF",async()=>{if(busy)return;busy=true;save.disabled=true;try{const file=await makeFile();const u=URL.createObjectURL(file);const a=document.createElement("a");a.href=u;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),60000);}catch(e){showError(e);}finally{busy=false;save.disabled=false;}});
+                const send=createButton("Send completed script",async()=>{if(busy)return;busy=true;send.disabled=true;save.disabled=true;try{
+                    const file=await makeFile(), form=new FormData();form.set("action","upload");form.set("type","marked");form.set("targets",delivery.reference);form.append("files",file,file.name);
+                    await uploadRequest(form);await documentRequest("return",{delivery_id:delivery.id});closeViewer();await refreshBuckets();app.showMessage("Completed script sent to the original sender.","success");
+                }catch(e){showError(e);}finally{busy=false;send.disabled=false;save.disabled=false;}});
+                viewActions.append(save,send);
             }
             await renderPage();
-        } catch (error) {
-            viewContent.replaceChildren();
-            const message = document.createElement("p");
-            message.className = "pdf-error";
-            message.textContent = `This PDF could not be displayed inside the portal. ${error.message || "Please check your connection and try again."}`;
-            const download = createButton("Download PDF", () => {
-                const link = document.createElement("a");
-                link.href = url; link.download = title || "document.pdf";
-                document.body.appendChild(link); link.click(); link.remove();
-            });
-            viewContent.append(message, download);
-            // Keep the viewer visible so the user can read the explanation
-            // and use the fallback download action.
+        } catch(error){
+            viewContent.replaceChildren(); if(viewActions)viewActions.replaceChildren();
+            const message=document.createElement("p");message.className="pdf-error";message.textContent=`This PDF could not be displayed. ${error.message||"Please try again."}`;
+            viewContent.append(message,createButton("Download PDF",()=>{const a=document.createElement("a");a.href=url;a.download=title||"document.pdf";a.click();}));
         }
     }
 
@@ -535,7 +594,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 if (!result.url) throw new Error("No document link was returned.");
                 const name = (doc.original_filename || "").toLowerCase();
                 if (name.endsWith(".pdf")) {
-                    showDocument(doc.original_filename, result.url);
+                    await showDocument(doc.original_filename, result.url, direction === "incoming" && ["question", "prepared"].includes(doc.document_type) && item.status !== "returned" && other.reference_id ? {id:item.id, reference:other.reference_id} : null);
                 } else if (name.endsWith(".xlsx")) {
                     await showExcelDocument(doc.original_filename, result.url);
                 } else {

@@ -24,6 +24,64 @@
   let visibleLessons = [];
   let currentIndex = -1;
   let loading = false;
+  let ytPlayer = null;
+  let apiReady = false;
+  let playerReady = false;
+  let wantsSound = false;
+  let activeVideoId = "";
+
+  function updateSoundButton() {
+    if (!soundButton) return;
+    const audible = playerReady && ytPlayer && !ytPlayer.isMuted() && ytPlayer.getVolume() > 0;
+    soundButton.textContent = audible ? "Sound On" : "Enable Sound";
+    soundButton.disabled = !playerReady;
+    soundButton.setAttribute("aria-label", audible ? "Video sound is on" : "Enable video sound");
+  }
+
+  function startVideo() {
+    if (!apiReady || !activeVideoId) return;
+    if (!ytPlayer) {
+      player.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(activeVideoId)}?enablejsapi=1&autoplay=1&mute=1&playsinline=1&controls=1&rel=0&origin=${encodeURIComponent(window.location.origin)}`;
+      ytPlayer = new window.YT.Player("learningplayer", {
+        host: "https://www.youtube-nocookie.com",
+        playerVars: { autoplay: 1, playsinline: 1, controls: 1, rel: 0, origin: window.location.origin },
+        events: {
+          onReady: event => {
+            playerReady = true;
+            // Muted autoplay is permitted by most browsers. Sound requires a user gesture.
+            if (wantsSound) { event.target.setVolume(100); event.target.unMute(); }
+            else event.target.mute();
+            event.target.loadVideoById(activeVideoId);
+            event.target.playVideo();
+            updateSoundButton();
+          },
+          onStateChange: () => { if (playerReady) updateSoundButton(); },
+          onError: () => setStatus("This lesson cannot play here. Please select another lesson.", "error")
+        }
+      });
+    } else if (playerReady) {
+      if (wantsSound) { ytPlayer.setVolume(100); ytPlayer.unMute(); }
+      else ytPlayer.mute();
+      ytPlayer.loadVideoById(activeVideoId);
+      ytPlayer.playVideo();
+      updateSoundButton();
+    }
+  }
+
+  const previousApiReady = window.onYouTubeIframeAPIReady;
+  window.onYouTubeIframeAPIReady = () => {
+    if (typeof previousApiReady === "function") previousApiReady();
+    apiReady = true;
+    startVideo();
+  };
+  if (window.YT && window.YT.Player) {
+    apiReady = true;
+  } else {
+    const api = document.createElement("script");
+    api.src = "https://www.youtube.com/iframe_api";
+    api.onerror = () => setStatus("Video player could not load. Check your connection and refresh.", "error");
+    document.head.appendChild(api);
+  }
 
   function setStatus(message, kind = "info") {
     if (!status) return;
@@ -114,13 +172,13 @@
     const lesson = lessons[index];
     title.textContent = lesson.title;
     description.textContent = `Lesson ${index + 1} of ${lessons.length}`;
-    const origin = encodeURIComponent(window.location.origin);
-    player.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(lesson.id)}?autoplay=1&playsinline=1&controls=1&rel=0&enablejsapi=1&origin=${origin}`;
+    activeVideoId = lesson.id;
     player.title = lesson.title;
     if (soundButton) {
-      soundButton.disabled = false;
       soundButton.textContent = "Enable Sound";
+      soundButton.disabled = !playerReady;
     }
+    startVideo();
     renderList();
     previous.disabled = index <= 0;
     next.disabled = index >= lessons.length - 1;
@@ -195,25 +253,13 @@
   }
 
   soundButton?.addEventListener("click", () => {
-    if (!player?.contentWindow || currentIndex < 0) return;
-    // YouTube IFrame Player API command: explicitly unmute and restore audible volume.
-    player.contentWindow.postMessage(JSON.stringify({
-      event: "command",
-      func: "unMute",
-      args: []
-    }), "https://www.youtube-nocookie.com");
-    player.contentWindow.postMessage(JSON.stringify({
-      event: "command",
-      func: "setVolume",
-      args: [100]
-    }), "https://www.youtube-nocookie.com");
-    player.contentWindow.postMessage(JSON.stringify({
-      event: "command",
-      func: "playVideo",
-      args: []
-    }), "https://www.youtube-nocookie.com");
-    soundButton.textContent = "Sound Enabled";
-    soundButton.disabled = true;
+    if (!playerReady || !ytPlayer) return;
+    wantsSound = true;
+    ytPlayer.setVolume(100);
+    ytPlayer.unMute();
+    ytPlayer.playVideo();
+    // Read the actual player state rather than claiming success immediately.
+    window.setTimeout(updateSoundButton, 500);
   });
 
   previous?.addEventListener("click", () => playLesson(currentIndex - 1));

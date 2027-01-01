@@ -132,9 +132,9 @@ async function main() {
   assert.match(learningConfig, /JOAT%20Learning%20TV/);
   assert.match(learningTv, /headers\.indexOf\("title"\)/);
   assert.match(learningTv, /headers\.indexOf\("link"\)/);
-  assert.match(learningTv, /autoplay=1&playsinline=1&controls=1/);
-  assert.doesNotMatch(learningTv, /mute=1/);
-  assert.match(learningTv, /func: \"unMute\"/);
+  assert.match(learningTv, /autoplay=1&mute=1/);
+  assert.match(learningTv, /ytPlayer\.unMute\(\)/);
+  assert.match(learningTv, /onReady:/);
   assert.match(learningTv, /youtube-nocookie\.com\/embed/);
   assert.match(learningTv, /window\.setInterval/);
   assert.match(dashboard, /selectBucket\("outgoing", !allSelected\("outgoing"\)\)/);
