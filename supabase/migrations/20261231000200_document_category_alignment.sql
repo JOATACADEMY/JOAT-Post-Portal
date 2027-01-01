@@ -11,7 +11,6 @@ alter table public.portal_batches
       'marked', 'online_answers', 'report'
     )
   );
-
 alter table public.portal_documents
   drop constraint if exists portal_documents_document_type_check;
 alter table public.portal_documents
@@ -21,7 +20,6 @@ alter table public.portal_documents
       'marked', 'online_answers', 'report'
     )
   );
-
 update storage.buckets
 set allowed_mime_types = array[
   'application/pdf',

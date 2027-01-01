@@ -13,7 +13,6 @@ create table if not exists public.portal_accounts (
     created_at timestamptz not null default now(),
     last_seen_at timestamptz
 );
-
 create table if not exists public.portal_sessions (
     id uuid primary key default gen_random_uuid(),
     account_id uuid not null references public.portal_accounts(id) on delete cascade,
@@ -21,7 +20,6 @@ create table if not exists public.portal_sessions (
     created_at timestamptz not null default now(),
     expires_at timestamptz not null
 );
-
 -- Bring forward older manually-created core tables without dropping records.
 alter table public.portal_accounts
     add column if not exists is_admin boolean not null default false;
@@ -33,18 +31,14 @@ alter table public.portal_accounts
     add column if not exists last_seen_at timestamptz;
 alter table public.portal_sessions
     add column if not exists created_at timestamptz not null default now();
-
 create unique index if not exists idx_portal_accounts_reference_id_unique
     on public.portal_accounts(reference_id);
 create unique index if not exists idx_portal_sessions_token_hash_unique
     on public.portal_sessions(token_hash);
-
 create index if not exists idx_portal_sessions_account
     on public.portal_sessions(account_id);
-
 create index if not exists idx_portal_sessions_expiry
     on public.portal_sessions(expires_at);
-
 -- Edge Functions use the service-role client and PostgreSQL's clock.
 -- VOLATILE is intentional: every call obtains the current database time.
 create or replace function public.portal_server_now()
@@ -56,24 +50,20 @@ set search_path = pg_catalog
 as $$
     select pg_catalog.clock_timestamp();
 $$;
-
 alter table public.portal_accounts enable row level security;
 alter table public.portal_sessions enable row level security;
-
 revoke all on public.portal_accounts from anon, authenticated;
 revoke all on public.portal_sessions from anon, authenticated;
 revoke all on function public.portal_server_now() from public, anon, authenticated;
 grant all on public.portal_accounts to service_role;
 grant all on public.portal_sessions to service_role;
 grant execute on function public.portal_server_now() to service_role;
-
 comment on table public.portal_accounts is
     'JOAT Post Portal local accounts. Access only through trusted Edge Functions.';
 comment on table public.portal_sessions is
     'Hashed bearer-token sessions for JOAT Post Portal. Raw tokens are never stored.';
 comment on function public.portal_server_now() is
     'Returns the authoritative PostgreSQL clock for session and document expiry checks.';
-
 -- Ensure trusted Edge Functions retain explicit access after the public roles
 -- are revoked. This is safe on existing installations and changes no records.
 grant all on public.portal_batches to service_role;

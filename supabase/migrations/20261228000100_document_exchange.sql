@@ -13,7 +13,6 @@ create table if not exists public.portal_accounts (
     created_at timestamptz not null default now(),
     last_seen_at timestamptz
 );
-
 create table if not exists public.portal_sessions (
     id uuid primary key default gen_random_uuid(),
     account_id uuid not null references public.portal_accounts(id) on delete cascade,
@@ -21,7 +20,6 @@ create table if not exists public.portal_sessions (
     created_at timestamptz not null default now(),
     expires_at timestamptz not null
 );
-
 -- Bring forward older manually-created core tables without dropping records.
 alter table public.portal_accounts
     add column if not exists is_admin boolean not null default false;
@@ -33,18 +31,14 @@ alter table public.portal_accounts
     add column if not exists last_seen_at timestamptz;
 alter table public.portal_sessions
     add column if not exists created_at timestamptz not null default now();
-
 create unique index if not exists idx_portal_accounts_reference_id_unique
     on public.portal_accounts(reference_id);
 create unique index if not exists idx_portal_sessions_token_hash_unique
     on public.portal_sessions(token_hash);
-
 create index if not exists idx_portal_sessions_account
     on public.portal_sessions(account_id);
-
 create index if not exists idx_portal_sessions_expiry
     on public.portal_sessions(expires_at);
-
 -- Edge Functions use the service-role client and PostgreSQL's clock.
 -- VOLATILE is intentional: every call obtains the current database time.
 create or replace function public.portal_server_now()
@@ -56,24 +50,20 @@ set search_path = pg_catalog
 as $$
     select pg_catalog.clock_timestamp();
 $$;
-
 alter table public.portal_accounts enable row level security;
 alter table public.portal_sessions enable row level security;
-
 revoke all on public.portal_accounts from anon, authenticated;
 revoke all on public.portal_sessions from anon, authenticated;
 revoke all on function public.portal_server_now() from public, anon, authenticated;
 grant all on public.portal_accounts to service_role;
 grant all on public.portal_sessions to service_role;
 grant execute on function public.portal_server_now() to service_role;
-
 comment on table public.portal_accounts is
     'JOAT Post Portal local accounts. Access only through trusted Edge Functions.';
 comment on table public.portal_sessions is
     'Hashed bearer-token sessions for JOAT Post Portal. Raw tokens are never stored.';
 comment on function public.portal_server_now() is
     'Returns the authoritative PostgreSQL clock for session and document expiry checks.';
-
 -- 1. Document batch records
 create table if not exists public.portal_batches (
     id uuid primary key default gen_random_uuid(),
@@ -101,7 +91,6 @@ create table if not exists public.portal_batches (
     created_at timestamptz not null default now(),
     expires_at timestamptz not null default (now() + interval '48 hours')
 );
-
 -- 2. Uploaded document records
 create table if not exists public.portal_documents (
     id uuid primary key default gen_random_uuid(),
@@ -127,7 +116,6 @@ create table if not exists public.portal_documents (
     created_at timestamptz not null default now(),
     expires_at timestamptz not null default (now() + interval '48 hours')
 );
-
 -- 3. Individual recipient deliveries
 create table if not exists public.portal_deliveries (
     id uuid primary key default gen_random_uuid(),
@@ -143,7 +131,6 @@ create table if not exists public.portal_deliveries (
     deleted_at timestamptz,
     unique (document_id, recipient_id)
 );
-
 -- 4. Complaints
 create table if not exists public.portal_complaints (
     id uuid primary key default gen_random_uuid(),
@@ -157,7 +144,6 @@ create table if not exists public.portal_complaints (
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
 );
-
 -- 5. Security and activity audit records
 create table if not exists public.portal_audit_logs (
     id uuid primary key default gen_random_uuid(),
@@ -168,51 +154,37 @@ create table if not exists public.portal_audit_logs (
     details jsonb not null default '{}'::jsonb,
     created_at timestamptz not null default now()
 );
-
 -- 6. Performance indexes
 create index if not exists idx_portal_batches_sender
 on public.portal_batches(sender_id);
-
 create index if not exists idx_portal_batches_expiry
 on public.portal_batches(expires_at);
-
 create index if not exists idx_portal_documents_batch
 on public.portal_documents(batch_id);
-
 create index if not exists idx_portal_documents_sender
 on public.portal_documents(sender_id);
-
 create index if not exists idx_portal_documents_expiry
 on public.portal_documents(expires_at);
-
 create index if not exists idx_portal_deliveries_recipient
 on public.portal_deliveries(recipient_id, status);
-
 create index if not exists idx_portal_deliveries_sender
 on public.portal_deliveries(sender_id);
-
 create index if not exists idx_portal_deliveries_batch
 on public.portal_deliveries(batch_id);
-
 create index if not exists idx_portal_complaints_account
 on public.portal_complaints(account_id);
-
 create index if not exists idx_portal_complaints_status
 on public.portal_complaints(status);
-
 create index if not exists idx_portal_audit_created
 on public.portal_audit_logs(created_at);
-
 create index if not exists idx_portal_audit_actor
 on public.portal_audit_logs(actor_id);
-
 -- 7. Enable Row Level Security
 alter table public.portal_batches enable row level security;
 alter table public.portal_documents enable row level security;
 alter table public.portal_deliveries enable row level security;
 alter table public.portal_complaints enable row level security;
 alter table public.portal_audit_logs enable row level security;
-
 -- 8. Prevent direct browser access.
 -- Trusted Edge Functions use the service role to access these tables.
 revoke all on public.portal_batches from anon, authenticated;
@@ -220,13 +192,11 @@ revoke all on public.portal_documents from anon, authenticated;
 revoke all on public.portal_deliveries from anon, authenticated;
 revoke all on public.portal_complaints from anon, authenticated;
 revoke all on public.portal_audit_logs from anon, authenticated;
-
 grant all on public.portal_batches to service_role;
 grant all on public.portal_documents to service_role;
 grant all on public.portal_deliveries to service_role;
 grant all on public.portal_complaints to service_role;
 grant all on public.portal_audit_logs to service_role;
-
 -- 9. Create a private document storage bucket.
 insert into storage.buckets (
     id,
@@ -249,6 +219,5 @@ on conflict (id) do update set
     public = false,
     file_size_limit = 10485760,
     allowed_mime_types = excluded.allowed_mime_types;
-
 -- No public storage policies are created.
--- Document access will be controlled by the trusted Edge Function.
+-- Document access will be controlled by the trusted Edge Function.;
