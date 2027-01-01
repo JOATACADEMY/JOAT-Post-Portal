@@ -587,20 +587,33 @@ document.addEventListener("DOMContentLoaded", async () => {
         card.append(selectionLabel, heading, details, status);
 
         card.appendChild(createButton("View Document", async () => {
+            const name = (doc.original_filename || "").toLowerCase();
+            // Open the browser's native PDF viewer, using the original file unchanged.
+            // Reserve the tab during the click so popup blockers are less likely to block it.
+            let pdfTab = null;
+            if (name.endsWith(".pdf")) {
+                pdfTab = window.open("about:blank", "_blank");
+                if (pdfTab) {
+                    pdfTab.opener = null;
+                    pdfTab.document.title = "Opening PDF";
+                    pdfTab.document.body.textContent = "Opening original PDF…";
+                }
+            }
             try {
                 const result = await documentRequest("download", {
                     document_id: item.document_id
                 });
                 if (!result.url) throw new Error("No document link was returned.");
-                const name = (doc.original_filename || "").toLowerCase();
                 if (name.endsWith(".pdf")) {
-                    await showDocument(doc.original_filename, result.url, direction === "incoming" && ["question", "prepared"].includes(doc.document_type) && item.status !== "returned" && other.reference_id ? {id:item.id, reference:other.reference_id} : null);
+                    if (pdfTab && !pdfTab.closed) pdfTab.location.replace(result.url);
+                    else window.location.assign(result.url);
                 } else if (name.endsWith(".xlsx")) {
                     await showExcelDocument(doc.original_filename, result.url);
                 } else {
                     throw new Error("Only PDF and XLSX documents can be viewed.");
                 }
             } catch (error) {
+                if (pdfTab && !pdfTab.closed) pdfTab.close();
                 closeViewer();
                 showError(error);
             }
