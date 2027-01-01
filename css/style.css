@@ -85,3 +85,4 @@ input:focus { outline:2px solid #8bb8e5; border-color:#164b83; }
 .pdf-answer-controls{padding:8px;border:1px solid #cbd5e1;border-radius:8px;margin:8px 0;background:#f5f8fc}
 .pdf-answer-controls button[aria-pressed="true"]{background:#0d355e;outline:2px solid #6ba4e4}
 .pdf-answer-controls input{max-width:420px}
+.pdf-field-label{display:block;margin:12px 0;font-weight:600}.pdf-field-label textarea{display:block;width:100%;min-height:44px;box-sizing:border-box;font-size:16px;padding:8px;border:1px solid #71869d;border-radius:6px;background:white;color:#172b42}.pdf-answer-controls{margin-top:12px}

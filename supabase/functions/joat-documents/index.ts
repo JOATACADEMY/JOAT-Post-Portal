@@ -198,12 +198,27 @@ function isXlsx(file: File) {
   return file.type === XLSX_MIME;
 }
 
+function isExamHtml(file: File) { return file.name.toLowerCase().endsWith('.html'); }
+function isExamAnswers(file: File) { return file.name.toLowerCase().endsWith('.json'); }
+
 function validFile(file: File) {
-  return isPdf(file) || isXlsx(file);
+  return isPdf(file) || isXlsx(file) || isExamHtml(file) || isExamAnswers(file);
 }
 
 async function validFileContent(file: File) {
   const bytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  if (isExamHtml(file) || isExamAnswers(file)) {
+    try {
+      const text = await file.text();
+      if (isExamHtml(file)) {
+        const match = text.match(/<script type="application\/json" id="exam-data">([\s\S]*?)<\/script>/);
+        const data = match && JSON.parse(match[1]);
+        return !!data && data.format === 'JOAT-EXAM-1' && Array.isArray(data.questions);
+      }
+      const data = JSON.parse(text);
+      return data.format === 'JOAT-EXAM-1' && typeof data.exam_id === 'string' && typeof data.student_id === 'string' && data.answers && typeof data.answers === 'object' && !Array.isArray(data.answers);
+    } catch { return false; }
+  }
   if (isPdf(file)) {
     return new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-";
   }
@@ -274,7 +289,7 @@ async function uploadBatch(
     (type === "marked" || type === "report") &&
     (
       files.length !== references.length ||
-      files.some((file) => !isPdf(file))
+      files.some((file) => !isPdf(file) && !(type === "marked" && isExamAnswers(file)))
     )
   ) {
     return json({
@@ -285,7 +300,7 @@ async function uploadBatch(
 
   if (
     ["question", "prepared", "marked", "report"].includes(type) &&
-    files.some((file) => !isPdf(file))
+    files.some((file) => !isPdf(file) && !(["question", "prepared"].includes(type) && isExamHtml(file)))
   ) {
     return json({
       error: "This document category accepts PDF files only.",
@@ -378,7 +393,7 @@ async function uploadBatch(
       const path =
         `${accountId}/${batch.id}/${crypto.randomUUID()}-${filename}`;
 
-      const mimeType = isPdf(file) ? "application/pdf" : XLSX_MIME;
+      const mimeType = isPdf(file) ? "application/pdf" : isExamHtml(file) ? "text/html" : isExamAnswers(file) ? "application/json" : XLSX_MIME;
 
       const { error: storageError } = await db.storage
         .from(BUCKET)
