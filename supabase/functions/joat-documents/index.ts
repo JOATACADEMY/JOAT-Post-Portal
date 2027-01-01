@@ -1253,6 +1253,12 @@ async function publishOnlineExams(accountId: string, rawPapers: unknown) {
       return json({ error: "One or more HTML papers contain an unsupported or invalid JOAT examination format." }, 400);
     }
     const exam = paper.exam as Record<string, any>;
+    const originalFilename = typeof paper.original_filename === "string"
+      ? paper.original_filename
+      : "examination.html";
+    if (!originalFilename || originalFilename.length > 255 || /[\\/\0]/.test(originalFilename)) {
+      return json({ error: "An examination paper has an invalid original filename." }, 400);
+    }
     const student: any = byReference.get(String(exam.student_id).trim());
     if (!student || student.deleted_at || student.is_suspended) {
       return json({ error: `Student account ${exam.student_id} is not active.` }, 400);
@@ -1267,6 +1273,8 @@ async function publishOnlineExams(accountId: string, rawPapers: unknown) {
       subject: exam.subject.trim(),
       instructions: typeof exam.instructions === "string" ? exam.instructions.slice(0, 4000) : "",
       duration_minutes: Number(exam.duration_minutes),
+      // Keep the exact source filename so the returned answer file can retain it.
+      original_filename: originalFilename,
       questions: exam.questions.map((q: any, index: number) => ({
         number: index + 1,
         type: q.type,
@@ -1362,7 +1370,7 @@ async function submitStudentOnlineExam(accountId: string, assignmentId: string, 
 
 async function listTeacherOnlineExamResults(accountId: string) {
   const { data: assignments, error } = await db.from("portal_online_exams")
-    .select("id,exam_id,student_reference,student_name,title,subject,status,created_at,submitted_at")
+    .select("id,exam_id,student_reference,student_name,title,subject,status,created_at,submitted_at,exam_payload")
     .eq("created_by", accountId).order("created_at", { ascending: false });
   if (error) throw new Error("Could not load published examinations.");
   const ids = (assignments || []).map((row: any) => row.id);

@@ -177,7 +177,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     if (exam.format !== "JOAT-EXAM-1" || !exam.exam_id || !exam.student_id || !Array.isArray(exam.questions)) {
                         throw new Error(`${file.name} is not a supported JOAT ReportPro examination paper.`);
                     }
-                    resolve({ exam });
+                    resolve({ exam, original_filename: file.name });
                 } catch (error) { reject(error); }
             };
             reader.readAsText(file);
@@ -329,7 +329,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = `JOAT_answers_${String(payload.student_id).replace(/[^a-z0-9_-]/gi, "_")}.json`;
+        // Preserve the exact ReportPro-generated question filename. The downloaded
+        // file contains JSON answer data, but its filename (including extension)
+        // must remain unchanged for ReportPro identification/import.
+        link.download = assignment.original_filename || assignment.exam_payload?.original_filename || "examination.html";
         document.body.appendChild(link); link.click(); link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
@@ -351,7 +354,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 card.append(heading, detail);
                 if (item.submission?.answer_payload) {
                     const submitted = document.createElement("p"); submitted.textContent = `Submitted: ${new Date(item.submission.submitted_at).toLocaleString()}`;
-                    card.append(submitted, examButton("Download JSON Answer for ReportPro", () => downloadJsonAnswer(item)));
+                    card.append(submitted, examButton("Download Answer for ReportPro", () => downloadJsonAnswer(item)));
                 } else {
                     const pending = document.createElement("p"); pending.textContent = "Waiting for student submission."; card.appendChild(pending);
                 }

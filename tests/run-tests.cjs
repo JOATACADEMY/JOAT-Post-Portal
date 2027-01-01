@@ -127,7 +127,11 @@ async function main() {
   assert.match(documentsFunction, /format: "JOAT-EXAM-1"/);
   assert.match(documentsFunction, /answers: raw\.answers/);
   assert.match(dashboard, /exam-data/);
-  assert.match(dashboard, /Download JSON Answer for ReportPro/);
+  assert.match(dashboard, /Download Answer for ReportPro/);
+  assert.match(dashboard, /assignment\.original_filename \|\| assignment\.exam_payload\?\.original_filename/);
+  assert.match(dashboard, /resolve\(\{ exam, original_filename: file\.name \}\)/);
+  assert.match(documentsFunction, /original_filename: originalFilename/);
+  assert.match(documentsFunction, /submitted_at,exam_payload/);
   assert.match(dashboard, /JOAT-EXAM-1/);
   assert.match(read("dashboard.html"), /id="exam-publish-form"/);
   assert.match(read("dashboard.html"), /data-tab="exams"/);
