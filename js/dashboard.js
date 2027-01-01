@@ -283,13 +283,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         viewer.hidden = false;
         const status = document.createElement("p"); status.textContent = "Loading PDF…"; viewContent.append(status);
         try {
-            const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");
-            pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+            const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/pdf.min.mjs");
+            pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/pdf.worker.min.mjs";
             const response = await fetch(url, {credentials:"omit"});
             if (!response.ok) throw new Error(`PDF download failed (${response.status}).`);
             const pdf = await pdfjs.getDocument({data:await response.arrayBuffer()}).promise;
             const editable = !!delivery;
-            let pageNumber = 1, scale = 1.15, mode = "read", busy = false, renderVersion = 0;
+            let pageNumber = 1, scale = 1, mode = "read", busy = false, renderVersion = 0;
             const answers = {}, toolbar = document.createElement("div"); toolbar.className = "pdf-toolbar";
             const previous = createButton("Previous", () => { if(pageNumber>1){pageNumber--; renderPage();} });
             const next = createButton("Next", () => { if(pageNumber<pdf.numPages){pageNumber++; renderPage();} });
@@ -335,7 +335,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             async function renderPage(){
                 const version=++renderVersion, n=pageNumber;
                 const page=await pdf.getPage(n); if(version!==renderVersion)return;
-                const vp=page.getViewport({scale}), ratio=Math.min(window.devicePixelRatio||1,2);
+                const base=page.getViewport({scale:1});
+                const available=Math.max(200,stage.clientWidth-20);
+                const vp=page.getViewport({scale:scale*available/base.width}), ratio=Math.min(window.devicePixelRatio||1,2);
                 // Render offscreen to avoid overlapping PDF.js render tasks on rapid navigation.
                 const tmp=document.createElement("canvas"); tmp.width=Math.floor(vp.width*ratio);tmp.height=Math.floor(vp.height*ratio);
                 await page.render({canvasContext:tmp.getContext("2d",{alpha:false}),viewport:vp,transform:ratio===1?null:[ratio,0,0,ratio,0,0]}).promise;
@@ -353,6 +355,10 @@ document.addEventListener("DOMContentLoaded", async () => {
                     await uploadRequest(form);await documentRequest("return",{delivery_id:delivery.id});closeViewer();await refreshBuckets();app.showMessage("Completed script sent to the original sender.","success");
                 }catch(e){showError(e);}finally{busy=false;send.disabled=false;save.disabled=false;}});
                 viewActions.append(save,send);
+            }
+            if(viewActions){
+                const original=createButton("Download original PDF",()=>{const a=document.createElement("a");a.href=url;a.download=title||"document.pdf";a.click();});
+                viewActions.append(original);
             }
             await renderPage();
         } catch(error){
@@ -588,32 +594,19 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         card.appendChild(createButton("View Document", async () => {
             const name = (doc.original_filename || "").toLowerCase();
-            // Open the browser's native PDF viewer, using the original file unchanged.
-            // Reserve the tab during the click so popup blockers are less likely to block it.
-            let pdfTab = null;
-            if (name.endsWith(".pdf")) {
-                pdfTab = window.open("about:blank", "_blank");
-                if (pdfTab) {
-                    pdfTab.opener = null;
-                    pdfTab.document.title = "Opening PDF";
-                    pdfTab.document.body.textContent = "Opening original PDF…";
-                }
-            }
             try {
                 const result = await documentRequest("download", {
                     document_id: item.document_id
                 });
                 if (!result.url) throw new Error("No document link was returned.");
                 if (name.endsWith(".pdf")) {
-                    if (pdfTab && !pdfTab.closed) pdfTab.location.replace(result.url);
-                    else window.location.assign(result.url);
+                    await showDocument(doc.original_filename, result.url);
                 } else if (name.endsWith(".xlsx")) {
                     await showExcelDocument(doc.original_filename, result.url);
                 } else {
                     throw new Error("Only PDF and XLSX documents can be viewed.");
                 }
             } catch (error) {
-                if (pdfTab && !pdfTab.closed) pdfTab.close();
                 closeViewer();
                 showError(error);
             }
