@@ -32,6 +32,7 @@ const allowedTypes = [
   "question",
   "prepared",
   "marked",
+  "online_answers",
   "report",
 ];
 
@@ -99,11 +100,9 @@ async function getServerNow(): Promise<Date> {
   return timestamp;
 }
 
-function safeFilename(name: string) {
-  return name
-    .replace(/[^\w.\-() ]/g, "_")
-    .replace(/\s+/g, "_")
-    .slice(0, 150) || "document";
+function safeStorageFilename(name: string) {
+  // Storage paths are sanitised separately; original_filename remains exact.
+  return name.replace(/[^\w.\-() ]/g, "_").replace(/\s+/g, "_").slice(0, 150) || "document";
 }
 
 function uniqueReferences(value: string) {
@@ -216,7 +215,7 @@ async function validFileContent(file: File) {
         return !!data && data.format === 'JOAT-EXAM-1' && Array.isArray(data.questions);
       }
       const data = JSON.parse(text);
-      return data.format === 'JOAT-EXAM-1' && typeof data.exam_id === 'string' && typeof data.student_id === 'string' && data.answers && typeof data.answers === 'object' && !Array.isArray(data.answers);
+      return data.format === 'JOAT-EXAM-1' && typeof data.exam_id === 'string' && typeof data.student_id === 'string' && typeof data.original_exam_filename === 'string' && /\.html?$/i.test(data.original_exam_filename) && data.answers && typeof data.answers === 'object' && !Array.isArray(data.answers);
     } catch { return false; }
   }
   if (isPdf(file)) {
@@ -260,14 +259,14 @@ async function uploadBatch(
 
   if (files.some((file) => !validFile(file))) {
     return json({
-      error: "Only PDF and XLSX documents are accepted.",
+      error: "Choose a file format supported by the selected document category (PDF, XLSX, HTML or JSON).",
     }, 400);
   }
 
   const contentChecks = await Promise.all(files.map(validFileContent));
   if (contentChecks.some((valid) => !valid)) {
     return json({
-      error: "One or more files do not contain valid PDF or XLSX file data.",
+      error: "One or more files contain invalid or unsupported document data.",
     }, 400);
   }
 
@@ -285,35 +284,97 @@ async function uploadBatch(
     }, 413);
   }
 
-  if (
-    (type === "marked" || type === "report") &&
-    (
-      files.length !== references.length ||
-      files.some((file) => !isPdf(file) && !(type === "marked" && isExamAnswers(file)))
-    )
-  ) {
+  if (["marked", "report", "online_answers", "prepared"].includes(type) && files.length !== references.length) {
     return json({
-      error:
-        "For marked scripts and report cards, select exactly one PDF for each recipient, in the same order as the Reference IDs.",
+      error: type === "prepared"
+        ? "Select exactly one individual HTML examination paper per student, in the same order as the Reference IDs."
+        : "Select exactly one file for each recipient, in the same order as the Reference IDs.",
     }, 400);
   }
 
-  if (
-    ["question", "prepared", "marked", "report"].includes(type) &&
-    files.some((file) => !isPdf(file) && !(["question", "prepared"].includes(type) && isExamHtml(file)))
-  ) {
-    return json({
-      error: "This document category accepts PDF files only.",
-    }, 400);
+  if (type === "question" && files.some((file) => !isPdf(file))) {
+    return json({ error: "Examination Papers accepts PDF files only." }, 400);
   }
 
-  if (
-    ["attendance", "assessment", "behaviour"].includes(type) &&
-    files.some((file) => !isXlsx(file))
-  ) {
-    return json({
-      error: "This document category accepts XLSX files only.",
-    }, 400);
+  if (type === "prepared" && files.some((file) => !isExamHtml(file))) {
+    return json({ error: "Online Examination Papers accepts JOAT HTML files only." }, 400);
+  }
+
+  if (["marked", "report"].includes(type) && files.some((file) => !isPdf(file))) {
+    return json({ error: "Marked Examination Scripts and report cards accept PDF files only." }, 400);
+  }
+
+  if (type === "online_answers" && files.some((file) => !isExamAnswers(file))) {
+    return json({ error: "Completed online answers must be valid JOAT JSON files." }, 400);
+  }
+
+  // Bind each answer JSON to the exact active HTML paper delivered to this
+  // signed-in recipient. This prevents a student from returning answers under
+  // another student's paper filename or routing them to an unrelated account.
+  if (type === "online_answers") {
+    for (const file of files) {
+      try {
+        const answer = JSON.parse(await file.text());
+        const sourceDeliveryId = String(answer.source_delivery_id || "");
+        if (!sourceDeliveryId || !answer.original_exam_filename) {
+          return json({ error: "The answer file is missing its original examination delivery reference." }, 400);
+        }
+        const { data: sourceDelivery, error: sourceDeliveryError } = await db
+          .from("portal_deliveries")
+          .select("id,document_id,sender_id,recipient_id,status")
+          .eq("id", sourceDeliveryId)
+          .eq("recipient_id", accountId)
+          .maybeSingle();
+        if (sourceDeliveryError) {
+          logDbError("Online examination source delivery lookup failed:", sourceDeliveryError);
+          throw new Error("Could not verify the original examination delivery.");
+        }
+        if (!sourceDelivery || sourceDelivery.status === "deleted" || sourceDelivery.status === "returned") {
+          return json({ error: "The original examination delivery is no longer active." }, 409);
+        }
+        const { data: sourceDocument, error: sourceDocumentError } = await db
+          .from("portal_documents")
+          .select("id,storage_path,original_filename,document_type,expires_at")
+          .eq("id", sourceDelivery.document_id)
+          .maybeSingle();
+        if (sourceDocumentError) {
+          logDbError("Online examination source document lookup failed:", sourceDocumentError);
+          throw new Error("Could not verify the original examination paper.");
+        }
+        if (!sourceDocument || sourceDocument.document_type !== "prepared" ||
+            sourceDocument.expires_at <= serverNow.toISOString() ||
+            String(answer.original_exam_filename) !== String(sourceDocument.original_filename)) {
+          return json({ error: "The answer file does not match the original examination paper." }, 409);
+        }
+        const { data: sourceBlob, error: sourceBlobError } = await db.storage
+          .from(BUCKET).download(sourceDocument.storage_path);
+        if (sourceBlobError || !sourceBlob) {
+          logDbError("Online examination source file download failed:", sourceBlobError);
+          throw new Error("Could not verify the original examination file.");
+        }
+        const html = await sourceBlob.text();
+        const examMatch = html.match(/<script type="application\/json" id="exam-data">([\s\S]*?)<\/script>/);
+        const issuedExam = examMatch ? JSON.parse(examMatch[1]) : null;
+        if (!issuedExam || issuedExam.format !== "JOAT-EXAM-1" ||
+            String(issuedExam.exam_id) !== String(answer.exam_id) ||
+            String(issuedExam.student_id) !== String(answer.student_id)) {
+          return json({ error: "The answer file examination or student identity does not match the issued paper." }, 403);
+        }
+        const { data: teacher, error: teacherError } = await db
+          .from("portal_accounts").select("reference_id").eq("id", sourceDelivery.sender_id).maybeSingle();
+        if (teacherError || !teacher || references.length !== 1 || references[0] !== teacher.reference_id) {
+          return json({ error: "Completed answers must be returned to the teacher who issued the examination." }, 403);
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("Could not verify")) throw error;
+        return json({ error: "A completed answer file could not be matched to its original examination." }, 400);
+      }
+    }
+  }
+
+
+  if (["attendance", "assessment", "behaviour"].includes(type) && files.some((file) => !isXlsx(file))) {
+    return json({ error: "This category accepts Excel .xlsx files only." }, 400);
   }
 
   const { data: recipients, error: recipientError } = await db
@@ -388,10 +449,11 @@ async function uploadBatch(
     // is immediately associated with the correct recipient.
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      const filename = safeFilename(file.name);
+      const originalFilename = file.name;
+      const storageFilename = safeStorageFilename(originalFilename);
 
       const path =
-        `${accountId}/${batch.id}/${crypto.randomUUID()}-${filename}`;
+        `${accountId}/${batch.id}/${crypto.randomUUID()}-${storageFilename}`;
 
       const mimeType = isPdf(file) ? "application/pdf" : isExamHtml(file) ? "text/html" : isExamAnswers(file) ? "application/json" : XLSX_MIME;
 
@@ -415,7 +477,7 @@ async function uploadBatch(
           batch_id: batch.id,
           sender_id: accountId,
           storage_path: path,
-          original_filename: filename,
+          original_filename: originalFilename,
           mime_type: mimeType,
           size_bytes: file.size,
           document_type: type,
@@ -433,7 +495,7 @@ async function uploadBatch(
       }
 
       const assignedRecipients =
-        type === "marked" || type === "report"
+        ["marked", "report", "online_answers", "prepared"].includes(type)
           ? [orderedRecipients[i]]
           : orderedRecipients;
 

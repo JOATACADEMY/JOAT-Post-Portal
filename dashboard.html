@@ -137,7 +137,7 @@
         <h2>Upload &amp; Send</h2>
 
         <p class="muted">
-          Send PDF and Excel documents to recipients.
+          Send examination papers, assessment sheets, attendance sheets, online examinations and marked scripts to recipients.
         </p>
 
         <form id="upload">
@@ -145,36 +145,12 @@
           <label>
             Document Type
 
-            <select name="type">
-
-              <option value="attendance">
-                Attendance sheet (Excel)
-              </option>
-
-              <option value="assessment">
-                Assessment sheet (Excel)
-              </option>
-
-              <option value="behaviour">
-                Behaviour sheet (Excel)
-              </option>
-
-              <option value="question">
-                Examination questions (PDF or JOAT HTML)
-              </option>
-
-              <option value="prepared">
-                Prepared examination (PDF or JOAT HTML)
-              </option>
-
-              <option value="marked">
-                Marked scripts (PDF or JOAT answers)
-              </option>
-
-              <option value="report">
-                Student report cards (PDF)
-              </option>
-
+            <select name="type" id="documentType" required>
+              <option value="question">Examination Papers</option>
+              <option value="assessment">Assessment Sheets</option>
+              <option value="attendance">Attendance Sheets</option>
+              <option value="prepared">Online Examination Papers</option>
+              <option value="marked">Marked Examination Scripts</option>
             </select>
           </label>
 
@@ -201,7 +177,7 @@
             Select Documents
 
             <input name="files" type="file"
-                   accept=".pdf,.xlsx,.html,.json"
+                   accept=".pdf"
                    multiple required>
           </label>
 
@@ -221,19 +197,19 @@
                 <li>Maximum 30 recipients per batch.</li>
 
                 <li>
-                  For marked scripts and report cards,
-                  select one file per recipient in the
-                  same order as the recipient IDs.
+                  For online examination papers, select exactly one individual HTML paper per student, in the same order as the recipient IDs. Each student's paper is delivered only to that student.
                 </li>
 
                 <li>
-                  For other document types, every selected
-                  file is delivered to each recipient.
+                  For marked examination scripts, select exactly one PDF per recipient, in the same order as the recipient IDs.
                 </li>
 
                 <li>
-                  Completed examination PDFs can be returned
-                  to the original sender.
+                  For examination papers, assessment sheets and attendance sheets, each selected file is delivered to every recipient in the batch.
+                </li>
+
+                <li>
+                  Completed online answers are returned automatically to the original sender when the student submits the examination.
                 </li>
 
                 <li>

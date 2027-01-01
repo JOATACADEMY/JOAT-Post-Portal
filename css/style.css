@@ -86,3 +86,18 @@ input:focus { outline:2px solid #8bb8e5; border-color:#164b83; }
 .pdf-answer-controls button[aria-pressed="true"]{background:#0d355e;outline:2px solid #6ba4e4}
 .pdf-answer-controls input{max-width:420px}
 .pdf-field-label{display:block;margin:12px 0;font-weight:600}.pdf-field-label textarea{display:block;width:100%;min-height:44px;box-sizing:border-box;font-size:16px;padding:8px;border:1px solid #71869d;border-radius:6px;background:white;color:#172b42}.pdf-answer-controls{margin-top:12px}
+
+/* Online examination: accessible, responsive controls for phones, tablets and desktops. */
+.joat-online-exam{max-width:900px;margin:0 auto;padding:clamp(12px,3vw,28px);color:#17283d;line-height:1.55}
+.joat-online-exam>h2{font-size:clamp(1.35rem,3vw,2rem);margin:0 0 8px}
+.joat-online-exam>p{overflow-wrap:anywhere}
+.joat-online-exam section{margin:14px 0;padding:clamp(12px,2.5vw,22px);border:1px solid #d5dfeb;border-radius:12px;background:#fff}
+.joat-online-exam section>p{font-weight:650;white-space:pre-wrap;overflow-wrap:anywhere}
+.joat-online-exam label{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border:1px solid #d5dfeb;border-radius:8px;margin:8px 0;font-weight:400;cursor:pointer;overflow-wrap:anywhere}
+.joat-online-exam label:focus-within{outline:3px solid #8bbcf0;outline-offset:2px}
+.joat-online-exam input[type=radio]{width:20px;height:20px;min-width:20px;margin:2px 0 0;accent-color:#164b83}
+.joat-online-exam textarea{min-height:110px;resize:vertical;line-height:1.5}
+.joat-online-exam button{min-height:44px;padding:11px 16px}
+.joat-online-exam [role=timer]{position:sticky;top:0;z-index:2;padding:10px 12px;background:#fff7db;border:1px solid #ead28a;border-radius:8px;font-weight:700}
+@media(max-width:600px){.joat-online-exam{padding:8px}.joat-online-exam section{margin:10px 0;padding:12px}.joat-online-exam button{width:100%;margin:5px 0}.joat-online-exam label{padding:12px 10px}}
+@media print{.joat-online-exam{max-width:none;padding:0}.joat-online-exam button,.joat-online-exam [role=timer]{display:none!important}.joat-online-exam section{break-inside:avoid;border:1px solid #777}}

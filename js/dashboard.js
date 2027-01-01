@@ -96,6 +96,39 @@ document.addEventListener("DOMContentLoaded", async () => {
         );
     }
 
+    function documentTypeLabel(type) {
+        const labels = {
+            question: "Examination Papers",
+            assessment: "Assessment Sheets",
+            attendance: "Attendance Sheets",
+            prepared: "Online Examination Papers",
+            marked: "Marked Examination Scripts",
+            online_answers: "Completed Online Answers",
+            behaviour: "Behaviour Records",
+            report: "Student Report Cards"
+        };
+        return labels[type] || "Document";
+    }
+
+    function updateFileAccept() {
+        const type = uploadForm?.elements.type.value;
+        const input = uploadForm?.elements.files;
+        if (!input) return;
+        input.accept = ({
+            question: ".pdf,application/pdf",
+            assessment: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            attendance: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            prepared: ".html,text/html",
+            marked: ".pdf,application/pdf"
+        })[type] || ".pdf";
+    }
+
+    uploadForm?.elements.type.addEventListener("change", () => {
+        if (uploadForm.elements.files) uploadForm.elements.files.value = "";
+        updateFileAccept();
+    });
+    updateFileAccept();
+
     // ----------------------------------------
     // NAVIGATION
     // ----------------------------------------
@@ -308,6 +341,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         const add = (tag, value, parent=root) => { const n=document.createElement(tag); n.textContent=value; parent.append(n); return n; };
         add('h2', exam.title); add('p', `${exam.student_name} | ${exam.student_id} | ${exam.subject || ''}`);
         add('p', exam.instructions || '');
+        const originalExamFilename = String(exam.original_exam_filename || title || '').trim();
+        if (!originalExamFilename || !/\.html?$/i.test(originalExamFilename)) throw new Error('The original examination filename is missing or invalid.');
         const minutes = Math.max(1, Math.min(1440, Number(exam.duration_minutes)||60));
         const clock=add('p', `Time allowed: ${minutes} minutes`), status=add('p','');
         const key='joat-online-'+account.id+'-'+exam.exam_id+'-'+exam.student_id;
@@ -329,17 +364,27 @@ document.addEventListener("DOMContentLoaded", async () => {
                 t.addEventListener('input',()=>{if(!state.finished && Date.now()<state.deadline){state.answers[q.number]=t.value;persist();}else{t.value=state.answers[q.number]||'';lock();}});}
         }
         const finish=createButton('Complete examination',()=>{if(confirm('Complete examination? Answers will be locked.')) lock();});root.append(finish);
-        const file=()=>new File([JSON.stringify({format:'JOAT-EXAM-1',exam_id:String(exam.exam_id),student_id:String(exam.student_id),answers:state.answers},null,2)],'JOAT_answers_'+String(exam.student_id).replace(/[^a-z0-9_-]/gi,'_')+'.json',{type:'application/json'});
-        const save=createButton('Save answers for marking',()=>{const f=file(),u=URL.createObjectURL(f),a=document.createElement('a');a.href=u;a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),60000);});root.append(save);
+        const file=()=>new File([JSON.stringify({format:'JOAT-EXAM-1',exam_id:String(exam.exam_id),student_id:String(exam.student_id),student_name:String(exam.student_name || ''),original_exam_filename:originalExamFilename,source_delivery_id:String(delivery.id),answers:state.answers},null,2)],String(originalExamFilename).replace(/\.html?$/i,'')+'_answers.json',{type:'application/json'});
         const print=createButton('Save work as PDF / Print',()=>window.print());root.append(print);
-        const send=createButton('Send completed answers',async()=>{if(busy||!delivery)return;busy=true;send.disabled=true;try{
-            const f=file(),form=new FormData();form.set('action','upload');form.set('type','marked');form.set('targets',delivery.reference);form.append('files',f,f.name);
-            await uploadRequest(form);await documentRequest('return',{delivery_id:delivery.id});status.textContent='Answers sent to the original sender.';await refreshBuckets();
-        }catch(e){showError(e);status.textContent='Check delivery status before retrying.';}finally{busy=false;send.disabled=false;}});root.append(send);
-        function lock(){state.finished=true;clearInterval(timer);controls.forEach(c=>c.disabled=true);finish.hidden=true;save.hidden=false;print.hidden=false;send.hidden=!delivery;status.textContent='Examination completed. Save or send your answers.';persist();}
+        const send=createButton('Retry answer submission',async()=>submitAnswers());root.append(send);
+        async function submitAnswers(){
+            if(!delivery || busy || state.submitted) return;
+            busy=true;send.disabled=true;status.textContent='Submitting completed answers securely…';
+            try{
+                if(!state.answersUploaded){
+                    const f=file(),form=new FormData();form.set('action','upload');form.set('type','online_answers');form.set('targets',delivery.reference);form.append('files',f,f.name);
+                    await uploadRequest(form);state.answersUploaded=true;persist();
+                }
+                await documentRequest('return',{delivery_id:delivery.id});
+                state.submitted=true;persist();send.hidden=true;status.textContent='Your completed answers have been sent to the original teacher.';
+                await refreshBuckets();
+            }catch(e){showError(e);status.textContent='Submission is not yet confirmed. Check your connection and use Retry answer submission.';send.hidden=false;}
+            finally{busy=false;send.disabled=false;}
+        }
+        function lock(){state.finished=true;clearInterval(timer);controls.forEach(c=>c.disabled=true);finish.hidden=true;print.hidden=false;send.hidden=!delivery || !!state.submitted;status.textContent=delivery?'Examination completed. Sending your answers…':'Examination completed.';persist();if(delivery && !state.submitted)submitAnswers();}
         function tick(){const left=Math.max(0,Math.ceil((state.deadline-Date.now())/1000));clock.textContent='Time remaining: '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');if(!left)lock();}
-        function begin(){start.hidden=true;body.hidden=false;finish.hidden=false;save.hidden=true;print.hidden=false;send.hidden=true;if(state.finished){lock();return;}tick();if(!state.finished)timer=setInterval(tick,250);}
-        finish.hidden=save.hidden=print.hidden=send.hidden=true;
+        function begin(){start.hidden=true;body.hidden=false;finish.hidden=false;print.hidden=false;send.hidden=true;if(state.finished){lock();return;}tick();if(!state.finished)timer=setInterval(tick,250);}
+        finish.hidden=print.hidden=send.hidden=true;
         if(state.deadline)begin();
     }
     async function showDocument(title, url, delivery = null) {
@@ -649,7 +694,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const details = document.createElement("p");
 
         details.textContent =
-            `${doc.document_type || "Document"} · ` +
+            `${documentTypeLabel(doc.document_type)} · ` +
             `${app.formatBytes(doc.size_bytes || 0)} Â· ` +
             `${direction === "incoming" ? "From: " : "To: "}` +
             `${other.account_name || other.reference_id || "Unknown account"}`;
@@ -976,13 +1021,33 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
 
             const type = uploadForm.elements.type.value;
+            const extensionMatches = {
+                question: file => /\.pdf$/i.test(file.name),
+                assessment: file => /\.xlsx$/i.test(file.name),
+                attendance: file => /\.xlsx$/i.test(file.name),
+                prepared: file => /\.html$/i.test(file.name),
+                marked: file => /\.pdf$/i.test(file.name)
+            };
+            if (extensionMatches[type] && files.some(file => !extensionMatches[type](file))) {
+                const messages = {
+                    question: "Examination Papers must be PDF files.",
+                    assessment: "Assessment Sheets must be Excel .xlsx files.",
+                    attendance: "Attendance Sheets must be Excel .xlsx files.",
+                    prepared: "Online Examination Papers must be HTML files.",
+                    marked: "Marked Examination Scripts must be PDF files."
+                };
+                app.showMessage(messages[type] || "Unsupported file type.", "error");
+                return;
+            }
 
             if (
-                (type === "marked" || type === "report") &&
+                (["marked", "report", "prepared"].includes(type)) &&
                 files.length !== targets.length
             ) {
                 app.showMessage(
-                    "Select exactly one PDF per recipient.",
+                    type === "prepared"
+                        ? "Select exactly one individual HTML examination paper per student, in the same order as the Reference IDs."
+                        : "Select exactly one PDF per recipient.",
                     "error"
                 );
                 return;

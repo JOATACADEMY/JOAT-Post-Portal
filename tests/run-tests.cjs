@@ -119,6 +119,32 @@ async function main() {
   assert.match(dashboard, /documentRequest\("admin-overview"/);
   assert.match(read("dashboard.html"), /accept="\.xlsx"/);
   assert.doesNotMatch(read("dashboard.html"), /accept="\.pdf,\.xlsx,\.xls"/);
+  const dashboardHtml = read("dashboard.html");
+  const categoryOptions = [...dashboardHtml.matchAll(/<option value="([^"]+)">([^<]+)<\/option>/g)].map(m => [m[1], m[2].trim()]);
+  assert.deepEqual(categoryOptions, [
+    ["question", "Examination Papers"],
+    ["assessment", "Assessment Sheets"],
+    ["attendance", "Attendance Sheets"],
+    ["prepared", "Online Examination Papers"],
+    ["marked", "Marked Examination Scripts"]
+  ], "upload dropdown must contain exactly the five agreed categories in order");
+  assert.match(dashboard, /form\.set\('type','online_answers'\)/, "online exam answers must use the internal JSON answer type");
+  assert.match(dashboard, /original_exam_filename:originalExamFilename/, "online answer JSON must retain the original exam filename");
+  assert.match(dashboard, /\["marked", "report", "prepared"\]\.includes\(type\)/, "individual HTML papers must be matched one-to-one to students");
+  assert.match(dashboard, /async function submitAnswers\(\)/, "completed online answers must be submitted automatically");
+  const onlineExamUi = dashboard.slice(dashboard.indexOf("async function showOnlineExam"), dashboard.indexOf("async function showDocument"));
+  assert.doesNotMatch(onlineExamUi, /\bsave\.hidden/, "removed JSON download control must not leave dangling runtime references");
+  assert.match(documentsFunction, /"online_answers"/, "backend must accept the internal online-answer category");
+  assert.match(dashboard, /source_delivery_id:String\(delivery\.id\)/, "answer JSON must identify its original portal delivery");
+  assert.match(documentsFunction, /sourceDeliveryId[\s\S]*sourceDocument\.original_filename/, "backend must bind answers to the original delivered HTML paper");
+  assert.match(documentsFunction, /references\[0\] !== teacher\.reference_id/, "answers must return to the issuing teacher");
+  assert.match(documentsFunction, /"online_answers", "prepared"/, "prepared HTML papers must be assigned one-to-one");
+  assert.match(documentsFunction, /original_filename: originalFilename/, "original filenames must be preserved in document metadata");
+  assert.match(documentsFunction, /type === "prepared" && files\.some\(\(file\) => !isExamHtml\(file\)\)/, "online examination category must accept HTML only");
+  assert.match(documentsFunction, /\["marked", "report"\]\.includes\(type\) && files\.some\(\(file\) => !isPdf\(file\)\)/, "marked scripts category must accept PDF only");
+  const categoryMigration = read("supabase/migrations/20261231000200_document_category_alignment.sql");
+  assert.match(categoryMigration, /online_answers/);
+  assert.match(categoryMigration, /application\/json/);
 
   const login = read("login.html");
   const learningTv = read("js/learning-tv.js");
@@ -153,7 +179,7 @@ async function main() {
   console.log("PASS: valid session response accepted");
   console.log("PASS: custom-token gateway configuration");
   console.log("PASS: database migration prerequisites and non-destructive checks");
-  console.log("PASS: frontend/backend actions and PDF/XLSX format alignment");
+  console.log("PASS: frontend/backend actions, five clean document categories, and format validation");
   console.log("PASS: public Learning TV login-page wiring and playlist configuration");
   console.log("PASS: select-all toggle and owner account management wiring");
   console.log("All local checks passed. Live Supabase integration still requires deployment and remote testing.");

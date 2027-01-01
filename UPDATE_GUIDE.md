@@ -43,3 +43,14 @@ The included local test suite and JavaScript syntax checks pass. Live PDF render
 - Kept YouTube playback controls enabled and added an **Enable Sound** control that requests unmute, full volume, and playback after a learner's tap.
 - Browsers may block autoplay with sound until the learner interacts with the page; in that case, press Play and/or **Enable Sound**.
 - Updated script cache versions on the home and login pages.
+
+
+## December 31, 2026 — examination document categories and online answer delivery
+
+- Replaced the upload dropdown with exactly five categories: Examination Papers, Assessment Sheets, Attendance Sheets, Online Examination Papers, and Marked Examination Scripts.
+- Enforced PDF for manual examination papers and marked scripts, XLSX for assessment and attendance sheets, and JOAT HTML for online examination papers.
+- Added an internal `online_answers` JSON exchange type. It is not an extra dropdown item: the online exam creates the JSON answer record and sends it to the original sender automatically when the student completes the paper or the timer expires. Failed submissions can be retried.
+- Preserved the exact original uploaded filename in document metadata and included the original HTML examination filename in the answer JSON. Internal storage paths remain independently sanitised.
+- Added a non-destructive Supabase migration to allow the internal `online_answers` type and the required JSON MIME type.
+
+Apply `supabase db push --remote` before deploying the updated `joat-documents` function. Publish the updated static files through the connected GitHub/Cloudflare Pages deployment. Existing database records are retained.
