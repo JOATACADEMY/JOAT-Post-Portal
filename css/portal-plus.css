@@ -36,3 +36,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .online-exam-card{margin:12px 0}
 #exam-publish-status{font-weight:600}
 @media(max-width:650px){.exam-panel,.exam-workspace{padding:12px}.exam-question{padding:10px}}
+
+/* Online examination PDF submission and teacher bulk-download controls. */
+.exam-download-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin: 12px 0 18px; }
+.exam-select-all-label, .exam-submission-select { display:inline-flex; align-items:center; gap:8px; font-weight:600; cursor:pointer; }
+.exam-select-all-label input, .exam-submission-select input { width:18px; height:18px; accent-color:var(--primary, #2457a7); }
+.exam-submission-select { margin: 8px 0; }
+.exam-pdf-capture { background:#fff !important; color:#111 !important; padding:18px !important; }
+.exam-pdf-capture button { display:none !important; }
+.exam-pdf-capture .exam-question { break-inside:avoid; page-break-inside:avoid; }
+@media print { .exam-pdf-capture { box-shadow:none; } }

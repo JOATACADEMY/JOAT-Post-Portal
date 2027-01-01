@@ -1253,12 +1253,6 @@ async function publishOnlineExams(accountId: string, rawPapers: unknown) {
       return json({ error: "One or more HTML papers contain an unsupported or invalid JOAT examination format." }, 400);
     }
     const exam = paper.exam as Record<string, any>;
-    const originalFilename = typeof paper.original_filename === "string"
-      ? paper.original_filename
-      : "examination.html";
-    if (!originalFilename || originalFilename.length > 255 || /[\\/\0]/.test(originalFilename)) {
-      return json({ error: "An examination paper has an invalid original filename." }, 400);
-    }
     const student: any = byReference.get(String(exam.student_id).trim());
     if (!student || student.deleted_at || student.is_suspended) {
       return json({ error: `Student account ${exam.student_id} is not active.` }, 400);
@@ -1268,13 +1262,12 @@ async function publishOnlineExams(accountId: string, rawPapers: unknown) {
       format: "JOAT-EXAM-1",
       exam_id: exam.exam_id.trim(),
       student_id: exam.student_id.trim(),
+      original_filename: String(paper.original_filename || `JOAT_Exam_${exam.exam_id}.html`).slice(0, 240),
       student_name: exam.student_name.trim(),
       title: exam.title.trim(),
       subject: exam.subject.trim(),
       instructions: typeof exam.instructions === "string" ? exam.instructions.slice(0, 4000) : "",
       duration_minutes: Number(exam.duration_minutes),
-      // Keep the exact source filename so the returned answer file can retain it.
-      original_filename: originalFilename,
       questions: exam.questions.map((q: any, index: number) => ({
         number: index + 1,
         type: q.type,
@@ -1293,6 +1286,7 @@ async function publishOnlineExams(accountId: string, rawPapers: unknown) {
       subject: publicPayload.subject,
       duration_minutes: publicPayload.duration_minutes,
       exam_payload: publicPayload,
+      original_filename: publicPayload.original_filename,
     });
   }
 
@@ -1323,13 +1317,16 @@ async function getStudentOnlineExam(accountId: string, assignmentId: string) {
   return json({ exam: data });
 }
 
-async function submitStudentOnlineExam(accountId: string, assignmentId: string, raw: unknown, serverNow: Date) {
+async function submitStudentOnlineExam(accountId: string, assignmentId: string, raw: unknown, pdfBase64: unknown, serverNow: Date) {
   if (!isPlainObject(raw) || raw.format !== "JOAT-EXAM-1" || typeof raw.exam_id !== "string"
       || typeof raw.student_id !== "string" || !isPlainObject(raw.answers)) {
     return json({ error: "Invalid JOAT examination answer data." }, 400);
   }
+  if (typeof pdfBase64 !== "string" || pdfBase64.length < 100 || pdfBase64.length > 13_000_000) {
+    return json({ error: "A valid PDF examination submission is required (maximum 9 MB)." }, 400);
+  }
   const { data: assignment, error: lookupError } = await db.from("portal_online_exams")
-    .select("id,exam_id,student_reference,exam_payload,status")
+    .select("id,exam_id,student_reference,student_name,original_filename,exam_payload,status,created_by")
     .eq("id", assignmentId).eq("student_account_id", accountId).maybeSingle();
   if (lookupError) throw new Error("Could not verify the examination assignment.");
   if (!assignment) return json({ error: "This examination is not assigned to your account." }, 404);
@@ -1350,14 +1347,38 @@ async function submitStudentOnlineExam(accountId: string, assignmentId: string, 
     answers: raw.answers,
   };
   const submittedAt = serverNow.toISOString();
+  let pdfBytes: Uint8Array;
+  try {
+    const binary = atob(pdfBase64);
+    pdfBytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  } catch { return json({ error: "The generated PDF is not valid base64 data." }, 400); }
+  if (pdfBytes.length < 100 || pdfBytes.length > 9 * 1024 * 1024
+      || new TextDecoder().decode(pdfBytes.slice(0, 5)) !== "%PDF-") {
+    return json({ error: "The generated file is not a valid PDF or exceeds 9 MB." }, 400);
+  }
+  const baseName = String(assignment.original_filename || `JOAT_Exam_${assignment.exam_id}.html`)
+    .replace(/\.(html?|htm)$/i, "")
+    .replace(/[^a-z0-9._-]+/gi, "_").slice(0, 160) || `JOAT_Exam_${assignment.exam_id}`;
+  const pdfFilename = `${baseName}_${String(assignment.student_reference).replace(/[^a-z0-9_-]+/gi, "_")}.pdf`;
+  const storagePath = `exam-submissions/${assignment.created_by}/${assignment.id}/${pdfFilename}`;
+  const { error: storageError } = await db.storage.from(BUCKET).upload(storagePath, pdfBytes, {
+    contentType: "application/pdf", upsert: false, cacheControl: "3600",
+  });
+  if (storageError) {
+    logDbError("Online examination PDF upload failed:", storageError);
+    throw new Error("Your PDF could not be securely submitted. Please try again.");
+  }
   const { error: insertError } = await db.from("portal_online_exam_submissions").insert({
     exam_assignment_id: assignment.id,
     exam_id: assignment.exam_id,
     student_reference: assignment.student_reference,
     answer_payload: answerPayload,
+    pdf_storage_path: storagePath,
+    pdf_filename: pdfFilename,
     submitted_at: submittedAt,
   });
   if (insertError) {
+    await db.storage.from(BUCKET).remove([storagePath]);
     if (insertError.code === "23505") return json({ error: "This examination has already been submitted." }, 409);
     logDbError("Online examination submission failed:", insertError);
     throw new Error("Your answers could not be submitted. Please try again.");
@@ -1368,16 +1389,34 @@ async function submitStudentOnlineExam(accountId: string, assignmentId: string, 
   return json({ success: true, submitted_at: submittedAt });
 }
 
+async function downloadTeacherOnlineExamPdf(accountId: string, assignmentId: string) {
+  if (!assignmentId) return json({ error: "Examination assignment ID is required." }, 400);
+  const { data: assignment, error } = await db.from("portal_online_exams")
+    .select("id,created_by")
+    .eq("id", assignmentId).eq("created_by", accountId).maybeSingle();
+  if (error) throw new Error("Could not verify the examination owner.");
+  if (!assignment) return json({ error: "This examination is not assigned by your account." }, 404);
+  const { data: submission, error: submissionError } = await db.from("portal_online_exam_submissions")
+    .select("pdf_storage_path,pdf_filename")
+    .eq("exam_assignment_id", assignmentId).maybeSingle();
+  if (submissionError) throw new Error("Could not find the submitted PDF.");
+  if (!submission?.pdf_storage_path) return json({ error: "The student has not submitted a PDF." }, 404);
+  const { data: signed, error: signedError } = await db.storage.from(BUCKET)
+    .createSignedUrl(submission.pdf_storage_path, 120, { download: submission.pdf_filename || true });
+  if (signedError || !signed?.signedUrl) throw new Error("Could not create a secure PDF download link.");
+  return json({ url: signed.signedUrl, filename: submission.pdf_filename });
+}
+
 async function listTeacherOnlineExamResults(accountId: string) {
   const { data: assignments, error } = await db.from("portal_online_exams")
-    .select("id,exam_id,student_reference,student_name,title,subject,status,created_at,submitted_at,exam_payload")
+    .select("id,exam_id,student_reference,student_name,title,subject,status,created_at,submitted_at")
     .eq("created_by", accountId).order("created_at", { ascending: false });
   if (error) throw new Error("Could not load published examinations.");
   const ids = (assignments || []).map((row: any) => row.id);
   let submissions: any[] = [];
   if (ids.length) {
     const result = await db.from("portal_online_exam_submissions")
-      .select("exam_assignment_id,answer_payload,submitted_at").in("exam_assignment_id", ids);
+      .select("exam_assignment_id,answer_payload,submitted_at,pdf_storage_path,pdf_filename").in("exam_assignment_id", ids);
     if (result.error) throw new Error("Could not load submitted answers.");
     submissions = result.data || [];
   }
@@ -1467,7 +1506,13 @@ Deno.serve(async (req: Request) => {
         return await getStudentOnlineExam(accountId, String(body.assignment_id || ""));
 
       case "online-exam-submit":
-        return await submitStudentOnlineExam(accountId, String(body.assignment_id || ""), body.answer_payload, serverNow);
+        return await submitStudentOnlineExam(accountId, String(body.assignment_id || ""), body.answer_payload, body.pdf_base64, serverNow);
+
+      case "online-exam-download":
+        if (!auth.account.is_admin && auth.account.can_publish_exams !== true) {
+          return json({ error: "Teacher examination-publishing permission is required." }, 403);
+        }
+        return await downloadTeacherOnlineExamPdf(accountId, String(body.assignment_id || ""));
 
       case "online-exam-results":
         if (!auth.account.is_admin && auth.account.can_publish_exams !== true) {
