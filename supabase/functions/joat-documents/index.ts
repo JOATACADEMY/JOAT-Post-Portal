@@ -289,17 +289,32 @@ async function uploadBatch(
     }, 413);
   }
 
-  if (
-    (type === "marked" || type === "report") &&
-    (
-      files.length !== references.length ||
-      files.some((file) => !isPdf(file))
-    )
-  ) {
-    return json({
-      error:
-        "For marked scripts and report cards, select exactly one PDF for each recipient, in the same order as the Reference IDs.",
-    }, 400);
+  // Explicit per-file recipient indices. Older clients retain their original behavior.
+  let pairing: number[][];
+  const rawPairing = form.get("pairing");
+  if (rawPairing !== null) {
+    try {
+      const parsed: unknown = JSON.parse(String(rawPairing));
+      if (!Array.isArray(parsed) || parsed.length !== files.length ||
+          parsed.some(row => !Array.isArray(row) || row.length === 0 ||
+            row.some(i => !Number.isInteger(i) || i < 0 || i >= references.length) ||
+            new Set(row).size !== row.length)) {
+        return json({ error: "Invalid document pairing." }, 400);
+      }
+      pairing = parsed as number[][];
+      if (references.some((_, i) => !pairing.some(row => row.includes(i)))) {
+        return json({ error: "Every recipient must receive at least one document." }, 400);
+      }
+    } catch {
+      return json({ error: "Invalid document pairing." }, 400);
+    }
+  } else if (type === "marked" || type === "report") {
+    if (files.length !== references.length) {
+      return json({ error: "Select one PDF per recipient or use the updated pairing form." }, 400);
+    }
+    pairing = files.map((_, i) => [i]);
+  } else {
+    pairing = files.map(() => references.map((_, i) => i));
   }
 
   if (
@@ -442,10 +457,7 @@ async function uploadBatch(
         throw new Error("Could not save a document record.");
       }
 
-      const assignedRecipients =
-        type === "marked" || type === "report"
-          ? [orderedRecipients[i]]
-          : orderedRecipients;
+      const assignedRecipients = pairing[i].map(index => orderedRecipients[index]);
 
       const deliveryRows = assignedRecipients.map((recipient) => ({
         batch_id: batch.id,

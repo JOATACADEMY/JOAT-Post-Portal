@@ -1240,206 +1240,148 @@ document.addEventListener("DOMContentLoaded", async () => {
         typeSelect.addEventListener("change", updateAcceptedUploadFormat);
         updateAcceptedUploadFormat();
 
-        // Clear the matching preview whenever the form is reset.
-        // The browser automatically resets the recipient IDs,
-        // imported recipient-list file, selected documents,
-        // document type and confirmation checkbox.
+        // Editable pairing: rebuild whenever the selected files or IDs change.
+        const mapping = document.getElementById("mapping");
+        const confirmed = uploadForm.elements.confirmed;
+        const sendButton = uploadForm.querySelector('[type="submit"]');
+        let pairing = null;
+        let pairingSignature = "";
+        let pairingMode = "individual";
 
-        uploadForm.addEventListener("reset", () => {
-            const mapping = document.getElementById("mapping");
-
-            if (mapping) {
-                mapping.replaceChildren();
+        function selection() {
+            return {
+                files: Array.from(fileInput.files || []),
+                targets: String(uploadForm.elements.targets.value || "")
+                    .split(/\r?\n/).map(v => v.trim()).filter(Boolean)
+            };
+        }
+        function signature(files, targets) {
+            return JSON.stringify([typeSelect.value, targets, files.map(f => [f.name, f.size, f.lastModified])]);
+        }
+        function renderPairing(force = false) {
+            if (!mapping) return;
+            const {files, targets} = selection();
+            const sig = signature(files, targets);
+            if (!force && sig === pairingSignature) return;
+            pairingSignature = sig;
+            pairing = null;
+            confirmed.checked = false;
+            mapping.replaceChildren();
+            if (!files.length || !targets.length) return;
+            const heading = document.createElement("h3");
+            heading.textContent = "Document Pairing";
+            mapping.append(heading);
+            if (targets.length > 30 || new Set(targets).size !== targets.length) {
+                mapping.append("Enter up to 30 unique recipient Reference IDs.");
+                return;
             }
+            const controls = document.createElement("div");
+            controls.className = "form-actions";
+            const select = document.createElement("select");
+            select.setAttribute("aria-label", "Pairing mode");
+            const modes = [
+                ["individual", "One file to each recipient"],
+                ["all", "All files to every recipient"],
+                ["custom", "Custom pairing"]
+            ];
+            for (const [value, label] of modes) {
+                const option = document.createElement("option");
+                option.value = value; option.textContent = label;
+                if (value === "individual" && files.length !== targets.length) option.disabled = true;
+                select.append(option);
+            }
+            pairingMode = files.length === targets.length ? "individual" : "all";
+            select.value = pairingMode;
+            controls.append(select); mapping.append(controls);
+            const details = document.createElement("div");
+            mapping.append(details);
+            function draw() {
+                confirmed.checked = false;
+                pairing = files.map((_, i) => targets.map((_, j) =>
+                    pairingMode === "all" || (pairingMode === "individual" && i === j)));
+                details.replaceChildren();
+                const hint = document.createElement("p");
+                hint.textContent = pairingMode === "custom"
+                    ? "Tick each recipient who should receive each file."
+                    : pairingMode === "individual"
+                    ? "Files and recipients are paired in the displayed order."
+                    : "Every recipient will receive every selected file.";
+                details.append(hint);
+                files.forEach((file, i) => {
+                    const section = document.createElement("fieldset");
+                    const legend = document.createElement("legend");
+                    legend.textContent = `File ${i + 1}: ${file.name}`;
+                    section.append(legend);
+                    targets.forEach((target, j) => {
+                        const label = document.createElement("label");
+                        const tick = document.createElement("input");
+                        tick.type = "checkbox"; tick.checked = pairing[i][j];
+                        tick.disabled = pairingMode !== "custom";
+                        tick.addEventListener("change", () => {
+                            pairing[i][j] = tick.checked; confirmed.checked = false;
+                        });
+                        label.append(tick, document.createTextNode(` ${target}`));
+                        section.append(label);
+                    });
+                    details.append(section);
+                });
+            }
+            select.addEventListener("change", () => { pairingMode = select.value; draw(); });
+            draw();
+        }
+        fileInput.addEventListener("change", () => renderPairing());
+        uploadForm.elements.targets.addEventListener("input", () => renderPairing());
+        typeSelect.addEventListener("change", () => renderPairing());
+        document.getElementById("preview")?.addEventListener("click", () => renderPairing());
+        uploadForm.addEventListener("reset", () => {
+            pairing = null; pairingSignature = "";
+            if (mapping) mapping.replaceChildren();
         });
 
         uploadForm.addEventListener("submit", async event => {
             event.preventDefault();
-
             if (!uploadForm.reportValidity()) return;
-
+            const {files: selectedFiles, targets} = selection();
+            if (!selectedFiles.length || !targets.length || targets.length > 30 ||
+                new Set(targets).size !== targets.length) {
+                app.showMessage("Select documents and enter up to 30 unique recipient IDs.", "error"); return;
+            }
+            if (!pairing || signature(selectedFiles, targets) !== pairingSignature) {
+                renderPairing(); app.showMessage("Review the pairing and confirm it before sending.", "error"); return;
+            }
+            if (pairing.some(row => !row.some(Boolean)) ||
+                targets.some((_, j) => !pairing.some(row => row[j]))) {
+                app.showMessage("Assign every file and every recipient at least once.", "error"); return;
+            }
+            const type = typeSelect.value;
+            const extensions = type === "question" ? [".html", ".htm"] :
+                ["attendance", "assessment", "behaviour"].includes(type) ? [".xlsx"] : [".pdf"];
+            if (selectedFiles.some(f => !extensions.some(ext => f.name.toLowerCase().endsWith(ext)))) {
+                app.showMessage(`Select the correct file format: ${extensions.join(" or ")}.`, "error"); return;
+            }
+            if (selectedFiles.some(f => f.size > 10 * 1024 * 1024) ||
+                selectedFiles.reduce((sum, f) => sum + f.size, 0) > 20 * 1024 * 1024) {
+                app.showMessage("Maximum 10 MiB per file and 20 MiB per batch.", "error"); return;
+            }
             const form = new FormData(uploadForm);
-
-            if (!form.get("confirmed")) {
-                app.showMessage(
-                    "Please confirm the recipient and document matching.",
-                    "error"
-                );
-                return;
-            }
-
-            const files = uploadForm.elements.files.files;
-
-            const targets = String(form.get("targets") || "")
-                .split(/\r?\n/)
-                .map(value => value.trim())
-                .filter(Boolean);
-
-            if (!files.length || !targets.length) {
-                app.showMessage(
-                    "Select documents and enter recipient Reference IDs.",
-                    "error"
-                );
-                return;
-            }
-
-            if (targets.length > 30) {
-                app.showMessage(
-                    "A batch supports up to 30 recipients.",
-                    "error"
-                );
-                return;
-            }
-
-            if (new Set(targets).size !== targets.length) {
-                app.showMessage(
-                    "Duplicate recipient Reference IDs found.",
-                    "error"
-                );
-                return;
-            }
-
-            const type = uploadForm.elements.type.value;
-            const selectedFiles = Array.from(files);
-            const hasExtension = (file, extensions) => extensions.some(ext => file.name.toLowerCase().endsWith(ext));
-            const correctFormat = type === "question"
-                ? selectedFiles.every(file => hasExtension(file, [".html", ".htm"]))
-                : ["attendance", "assessment", "behaviour"].includes(type)
-                ? selectedFiles.every(file => hasExtension(file, [".xlsx"]))
-                : selectedFiles.every(file => hasExtension(file, [".pdf"]));
-            if (!correctFormat) {
-                app.showMessage(type === "question"
-                    ? "Examination questions must be HTML files (.html or .htm)."
-                    : ["attendance", "assessment", "behaviour"].includes(type)
-                    ? "Select Excel .xlsx files for this document type."
-                    : "Select PDF files for this document type.", "error");
-                return;
-            }
-
-            if (
-                (type === "marked" || type === "report") &&
-                files.length !== targets.length
-            ) {
-                app.showMessage(
-                    "Select exactly one PDF per recipient.",
-                    "error"
-                );
-                return;
-            }
-
-            const totalSize = Array.from(files)
-                .reduce((sum, file) => sum + file.size, 0);
-
-            if (Array.from(files).some(
-                file => file.size > 10 * 1024 * 1024
-            )) {
-                app.showMessage(
-                    "Each document must be 10 MiB or smaller.",
-                    "error"
-                );
-                return;
-            }
-
-            if (totalSize > 20 * 1024 * 1024) {
-                app.showMessage(
-                    "The combined document size cannot exceed 20 MiB.",
-                    "error"
-                );
-                return;
-            }
-
-            const submitButton =
-                uploadForm.querySelector('[type="submit"]');
-
-            const resetButton =
-                uploadForm.querySelector('[type="reset"]');
-
-            if (submitButton) submitButton.disabled = true;
+            form.set("action", "upload");
+            form.set("pairing", JSON.stringify(pairing.map(row =>
+                row.flatMap((checked, j) => checked ? [j] : []))));
+            const resetButton = uploadForm.querySelector('[type="reset"]');
+            if (sendButton) sendButton.disabled = true;
             if (resetButton) resetButton.disabled = true;
-
             try {
-                form.set("action", "upload");
-
                 const result = await uploadRequest(form);
-
                 uploadForm.reset();
-
-                const mapping = document.getElementById("mapping");
-                if (mapping) mapping.replaceChildren();
-
                 await refreshBuckets();
-
-                app.showMessage(
-                    `Successfully sent ${result.document_count} document(s) to ${result.recipient_count} recipient(s).`,
-                    "success"
-                );
-            } catch (error) {
-                showError(error);
-            } finally {
-                if (submitButton) submitButton.disabled = false;
+                app.showMessage(`Successfully sent ${result.document_count} document(s) to ${result.recipient_count} recipient(s).`, "success");
+            } catch (error) { showError(error); }
+            finally {
+                if (sendButton) sendButton.disabled = false;
                 if (resetButton) resetButton.disabled = false;
             }
         });
     }
-
-    // ----------------------------------------
-    // PREVIEW MATCHING
-    // ----------------------------------------
-
-    document.getElementById("preview")
-        ?.addEventListener("click", () => {
-            const type = uploadForm?.elements.type.value;
-
-            const targets = uploadForm?.elements.targets.value
-                .split(/\r?\n/)
-                .map(value => value.trim())
-                .filter(Boolean) || [];
-
-            const files = Array.from(
-                uploadForm?.elements.files.files || []
-            );
-
-            const mapping = document.getElementById("mapping");
-            if (!mapping) return;
-
-            mapping.replaceChildren();
-
-            const heading = document.createElement("h3");
-            heading.textContent = "Matching Preview";
-            mapping.appendChild(heading);
-
-            if (!targets.length || !files.length) {
-                mapping.append(
-                    "Enter recipient IDs and select documents first."
-                );
-                return;
-            }
-
-            const onePerRecipient =
-                type === "marked" || type === "report";
-
-            if (onePerRecipient && files.length !== targets.length) {
-                mapping.append(
-                    "Error: select exactly one PDF per recipient."
-                );
-                return;
-            }
-
-            if (new Set(targets).size !== targets.length) {
-                mapping.append("Error: duplicate Reference IDs found.");
-                return;
-            }
-
-            targets.forEach((target, index) => {
-                const line = document.createElement("p");
-
-                line.textContent = onePerRecipient
-                    ? `${target} ← ${files[index].name}`
-                    : `${target} â† ${files.length} document(s)`;
-
-                mapping.appendChild(line);
-            });
-        });
 
     // ----------------------------------------
     // RECIPIENT LIST IMPORT (XLSX)
@@ -1479,6 +1421,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const combined = [...new Set([...existing, ...refs])];
             if (combined.length > 30) throw new Error("The combined recipient list exceeds 30 unique recipients.");
             targets.value = combined.join("\n");
+            targets.dispatchEvent(new Event("input", { bubbles: true }));
             app.showMessage(`Imported ${refs.length} unique Reference ID(s).`, "success");
         } catch (error) {
             showError(error);
