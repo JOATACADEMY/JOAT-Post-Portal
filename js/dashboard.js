@@ -41,6 +41,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     let bulkBusy = false;
     let refreshVersion = 0;
+    const portalTitle = document.title;
 
     if (welcome) {
         welcome.textContent =
@@ -379,6 +380,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // ----------------------------------------
 
     function closeViewer() {
+        document.title = portalTitle;
         if (viewer) viewer.hidden = true;
         if (viewContent) viewContent.replaceChildren();
         if (viewActions) viewActions.replaceChildren();
@@ -572,6 +574,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             // controls inserted by the paper's own scripts after initial load.
             const parsed = new DOMParser().parseFromString(html, "text/html");
             const paperTitle = displayName(title);
+            // Browser print-to-PDF commonly derives its suggested name from the top-level title.
+            document.title = paperTitle;
             parsed.title = paperTitle;
             const guard = parsed.createElement("script");
             guard.textContent = `(() => {
@@ -586,7 +590,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     print.style.cssText = "margin:12px;padding:10px 18px;cursor:pointer";
                     const style = document.createElement("style"); style.textContent = "@media print { .joat-pdf-control { display:none !important; } }";
                     document.head.appendChild(style); print.className = "joat-pdf-control";
-                    print.addEventListener("click", () => window.print());
+                    print.addEventListener("click", () => { document.title = ${JSON.stringify(paperTitle).replace(/</g, "\\u003c")}; window.print(); });
                     document.body.prepend(print);
                 }); clean();
             })();`;
@@ -716,7 +720,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (!selected.length) { status.textContent = "Select at least one document first."; return; }
         button.disabled = true;
         let downloaded = 0, skipped = 0, failed = 0;
+        let folder = null;
         try {
+            const eligible = selected.some(input => { const info = documentDownloadInfo.get(input.closest("article")); return info && /\.(pdf|xlsx?)$/i.test(info.filename); });
+            if (!eligible) { status.textContent = "No downloadable PDF or Excel documents selected."; return; }
+            if (typeof window.showDirectoryPicker === "function" && window.isSecureContext) {
+                try { folder = await window.showDirectoryPicker({ mode: "readwrite" }); }
+                catch (error) { if (error.name === "AbortError") { status.textContent = "Download cancelled."; return; } throw error; }
+            } else { status.textContent = "Your browser controls the download folder."; }
             for (const input of selected) {
                 const card = input.closest("article");
                 const info = card && documentDownloadInfo.get(card);
@@ -727,14 +738,28 @@ document.addEventListener("DOMContentLoaded", async () => {
                     if (!result.url) throw new Error("No download link was returned.");
                     const response = await fetch(result.url, {credentials:"omit"});
                     if (!response.ok) throw new Error("Download failed.");
-                    const url = URL.createObjectURL(await response.blob());
+                    const blob = await response.blob();
+                    if (folder) {
+                        const safeName = info.filename.replace(/[\\/:*?"<>|]/g, "_");
+                        let candidate = safeName, suffix = 1;
+                        const dot = safeName.lastIndexOf(".");
+                        while (true) {
+                            try { await folder.getFileHandle(candidate); }
+                            catch (error) { if (error.name === "NotFoundError") break; throw error; }
+                            candidate = `${safeName.slice(0, dot)} (${suffix++})${safeName.slice(dot)}`;
+                        }
+                        const handle = await folder.getFileHandle(candidate, { create: true });
+                        const writer = await handle.createWritable();
+                        await writer.write(blob); await writer.close(); downloaded++; continue;
+                    }
+                    const url = URL.createObjectURL(blob);
                     const link = document.createElement("a"); link.href = url; link.download = info.filename;
                     document.body.appendChild(link); link.click(); link.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 60000); downloaded++;
                 } catch { failed++; }
             }
             status.textContent = `${downloaded} download(s) requested; ${skipped} unsupported skipped; ${failed} failed.`;
-        } finally { button.disabled = false; }
+        } catch (error) { status.textContent = `Download could not start: ${error.message || "Folder access denied."}`; } finally { button.disabled = false; }
     }
     const documentDownloadInfo = new WeakMap();
     for (const direction of ["incoming", "outgoing"]) {
@@ -1148,6 +1173,21 @@ document.addEventListener("DOMContentLoaded", async () => {
                 sent.documents || [],
                 "outgoing"
             );
+
+            const receipts = document.getElementById("sent-receipt-list");
+            if (receipts) {
+                receipts.replaceChildren();
+                const deliveries = sent.documents || [];
+                if (!deliveries.length) receipts.textContent = "No active sent deliveries.";
+                for (const delivery of deliveries) {
+                    const row = document.createElement("p");
+                    const recipient = delivery.other_account || {};
+                    const name = recipient.account_name || "Recipient";
+                    const reference = recipient.reference_id ? ` (${recipient.reference_id})` : "";
+                    row.textContent = `${name}${reference} — ${displayName(delivery.document?.original_filename)} — ${delivery.status || "pending"}`;
+                    receipts.appendChild(row);
+                }
+            }
 
             if (capacity) {
                 capacity.textContent =

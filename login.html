@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Login | JOAT Post Portal</title>
 <link rel="stylesheet" href="css/style.css?v=2">
-<link rel="stylesheet" href="css/portal-plus.css"></head>
+<link rel="stylesheet" href="css/portal-plus.css"><style>html{scroll-behavior:smooth} #login,#register{scroll-margin-top:12px}</style></head>
 <body>
 
 <header class="site-header">
@@ -16,6 +16,40 @@
 </header><nav class="portal-nav" aria-label="Portal navigation"><a href="index.html">Home</a><a href="login.html">Login</a><a href="games.html">Learning Activity</a><a href="games.html">All Activity</a><a href="arcade.html">Learning Arcade</a><a href="resources.html">Resource Center</a><a href="register.html">Create Account</a></nav>
 
 <main>
+<section>
+    <h2>Account Login</h2>
+    <p class="muted">Sign in to access your document exchange dashboard.</p>
+
+    <form id="login" method="post">
+
+        <label>Reference ID
+            <input name="ref" required autocomplete="username">
+        </label>
+
+        <label>Password
+            <input type="password" id="loginPassword"
+                   name="password" required
+                   autocomplete="current-password">
+        </label>
+
+        <label class="check">
+            <input type="checkbox" id="showLoginPassword">
+            Show Password
+        </label>
+
+        <div class="form-actions">
+            <button type="submit">Login</button>
+            <button type="reset" class="clear-form">Clear Form</button>
+        </div>
+
+    </form>
+
+    <p id="message" role="status"></p>
+
+    <p>New user? <a href="register.html">Create Account</a></p>
+    <a href="index.html">Back to Home</a>
+</section>
+
 <section id="learningtv" class="login-learning-tv" aria-labelledby="learningtvheading">
     <div class="learning-tv-heading">
         <div>
@@ -60,39 +94,7 @@
   <p>Play maths, memory, racing, snake, jump and British English sound games. No sign-in required.</p>
   <a href="games.html">Play Learning Games</a>
 </section>
-<section>
-    <h2>Account Login</h2>
-    <p class="muted">Sign in to access your document exchange dashboard.</p>
 
-    <form id="login" method="post">
-
-        <label>Reference ID
-            <input name="ref" required autocomplete="username">
-        </label>
-
-        <label>Password
-            <input type="password" id="loginPassword"
-                   name="password" required
-                   autocomplete="current-password">
-        </label>
-
-        <label class="check">
-            <input type="checkbox" id="showLoginPassword">
-            Show Password
-        </label>
-
-        <div class="form-actions">
-            <button type="submit">Login</button>
-            <button type="reset" class="clear-form">Clear Form</button>
-        </div>
-
-    </form>
-
-    <p id="message" role="status"></p>
-
-    <p>New user? <a href="register.html">Create Account</a></p>
-    <a href="index.html">Back to Home</a>
-</section>
 
 
 </main>
