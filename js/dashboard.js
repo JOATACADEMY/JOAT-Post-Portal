@@ -155,6 +155,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     examPublishForm?.closest(".exam-panel")?.toggleAttribute("hidden", !canPublishExams);
     examTeacherResults?.closest(".exam-panel")?.toggleAttribute("hidden", !canPublishExams);
 
+    const displayName = name => String(name || "Document").replace(/\.(html?|xlsx?|pdf)$/i, "");
+    const examLockKey = id => `joat-exam-started:${account.id || account.account_id || account.reference_id || "student"}:${id}`;
+    function examStarted(id) {
+        try { return localStorage.getItem(examLockKey(id)) === "1"; } catch { return false; }
+    }
+    function lockExamStart(id) {
+        try { localStorage.setItem(examLockKey(id), "1"); } catch { /* storage may be unavailable */ }
+    }
     function examButton(label, handler, className = "") {
         const button = document.createElement("button");
         button.type = "button";
@@ -229,8 +237,10 @@ document.addEventListener("DOMContentLoaded", async () => {
                 detail.textContent = `${item.subject || "Subject not specified"} · ${item.student_reference} · ${item.duration_minutes} minutes`;
                 const status = document.createElement("p");
                 status.textContent = item.status === "submitted" ? `Submitted${item.submitted_at ? ` · ${new Date(item.submitted_at).toLocaleString()}` : ""}` : "Not yet submitted";
-                const open = examButton(item.status === "submitted" ? "View submission status" : "Open examination", () => openStudentExam(item));
-                if (item.status === "submitted") open.disabled = true;
+                const locked = item.status === "submitted" || examStarted(item.id);
+                if (locked && item.status !== "submitted") status.textContent = "Started · Restart unavailable on this browser";
+                const open = examButton(locked ? "Examination locked" : "Open examination", () => openStudentExam(item));
+                open.disabled = locked;
                 card.append(heading, detail, status, open);
                 examStudentList.appendChild(card);
             });
@@ -241,6 +251,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     async function openStudentExam(item) {
+        if (examStarted(item.id)) { app.showMessage("This examination has already been started on this browser.", "error"); return; }
         stopExamTimer();
         examWorkspace.hidden = false;
         examWorkspace.textContent = "Loading examination...";
@@ -263,7 +274,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         const instructions = document.createElement("p"); instructions.textContent = exam.instructions || "Answer all questions.";
         const warning = document.createElement("p"); warning.className = "exam-notice"; warning.textContent = "Once you submit, you cannot change your answers. Do not close this page before submission.";
         const clock = document.createElement("p"); clock.className = "exam-clock"; clock.setAttribute("role", "timer");
-        const lockKey = `joat-exam-started:${assignmentId}`;
         const start = examButton("Start Examination", () => begin());
         const questions = document.createElement("div"); questions.hidden = true;
         const submit = examButton("Submit Answers", () => finishAndSubmit()); submit.hidden = true;
@@ -299,18 +309,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
         function begin() {
             if (started) return;
-            try {
-                if (localStorage.getItem(lockKey)) {
-                    start.disabled = true;
-                    warning.textContent = "This examination has already been started on this browser. Contact your teacher.";
-                    return;
-                }
-                localStorage.setItem(lockKey, new Date().toISOString());
-            } catch (_) {
-                warning.textContent = "Browser storage is unavailable. Please contact your teacher.";
-                return;
-            }
-            started = true; deadline = Date.now() + Number(exam.duration_minutes || 60) * 60000;
+            started = true; lockExamStart(assignmentId); deadline = Date.now() + Number(exam.duration_minutes || 60) * 60000;
             start.hidden = true; questions.hidden = false; submit.hidden = false;
             tick(); activeExamTimer = setInterval(tick, 500);
         }
@@ -330,12 +329,6 @@ document.addEventListener("DOMContentLoaded", async () => {
                 showError(error);
             }
         }
-        try {
-            if (localStorage.getItem(lockKey)) {
-                start.disabled = true;
-                warning.textContent = "This examination has already been started on this browser. Contact your teacher.";
-            }
-        } catch (_) { start.disabled = true; warning.textContent = "Browser storage is unavailable. Contact your teacher."; }
         clock.textContent = `Time allowed: ${exam.duration_minutes || 60} minutes`;
         examWorkspace.append(heading, meta, instructions, warning, clock, start, questions, submit);
     }
@@ -394,7 +387,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Edit a local workbook copy. Nothing is uploaded until the user sends it.
     async function showExcelDocument(title, url) {
         if (!viewer || !viewContent || !viewTitle || !window.XLSX) throw new Error("Excel viewer unavailable.");
-        viewTitle.textContent = String(title || "Document").replace(/\.(xlsx|html?|pdf)$/i, "");
+        viewTitle.textContent = displayName(title);
         viewContent.textContent = "Loading Excel document...";
         if (viewActions) viewActions.replaceChildren();
         viewer.hidden = false;
@@ -525,7 +518,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             throw new Error("The HTML viewer is unavailable.");
         }
 
-        viewTitle.textContent = title || "HTML examination";
+        viewTitle.textContent = displayName(title || "Examination");
         viewContent.replaceChildren();
         if (viewActions) viewActions.replaceChildren();
 
@@ -539,7 +532,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         // required for students to save their answer JSON or print to PDF.
         // Do not add allow-same-origin: uploaded HTML must not access the
         // portal's DOM, cookies, or authenticated storage.
-        frame.setAttribute("sandbox", "allow-scripts allow-modals");
+        frame.setAttribute("sandbox", "allow-scripts allow-modals allow-downloads");
         frame.referrerPolicy = "no-referrer";
         frame.style.width = "100%";
         frame.style.minHeight = "75vh";
@@ -574,8 +567,32 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             // Setting srcdoc forces HTML parsing even if the object metadata
             // incorrectly labels the file as plain text.
-            frame.srcdoc = html;
-            note.textContent = "HTML examination preview. The paper is displayed in an isolated frame.";
+            // Remove the ReportPro legacy marking-export control from the displayed paper.
+            // The isolated document cannot access the portal. This guard also handles
+            // controls inserted by the paper's own scripts after initial load.
+            const parsed = new DOMParser().parseFromString(html, "text/html");
+            const paperTitle = displayName(title);
+            parsed.title = paperTitle;
+            const guard = parsed.createElement("script");
+            guard.textContent = `(() => {
+                const match = el => /save\\s+(?:answers?\\s+)?for\\s+mark(?:ing|s)/i.test((el.textContent || "") + " " + (el.value || ""));
+                const clean = () => document.querySelectorAll("button, input[type=button], input[type=submit], a").forEach(el => { if (match(el)) el.remove(); });
+                document.addEventListener("click", e => { const el = e.target.closest && e.target.closest("button,input,a"); if (el && match(el)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+                new MutationObserver(clean).observe(document.documentElement, {childList:true,subtree:true});
+                document.addEventListener("DOMContentLoaded", () => {
+                    clean();
+                    const print = document.createElement("button");
+                    print.type = "button"; print.textContent = "Save as PDF";
+                    print.style.cssText = "margin:12px;padding:10px 18px;cursor:pointer";
+                    const style = document.createElement("style"); style.textContent = "@media print { .joat-pdf-control { display:none !important; } }";
+                    document.head.appendChild(style); print.className = "joat-pdf-control";
+                    print.addEventListener("click", () => window.print());
+                    document.body.prepend(print);
+                }); clean();
+            })();`;
+            parsed.head.prepend(guard);
+            frame.srcdoc = "<!doctype html>" + parsed.documentElement.outerHTML;
+            note.textContent = "Examination paper";
         } catch (error) {
             frame.remove();
             note.textContent = `Unable to display this HTML examination. ${error.message || "Please check your connection and try again."}`;
@@ -586,7 +603,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     async function showDocument(title, url, delivery = null) {
         if (!viewer || !viewContent || !viewTitle) throw new Error("The in-app PDF viewer is unavailable.");
-        viewTitle.textContent = String(title || "Document").replace(/\.(xlsx|html?|pdf)$/i, ""); viewContent.replaceChildren();
+        viewTitle.textContent = displayName(title); viewContent.replaceChildren();
         if (viewActions) viewActions.replaceChildren();
         viewer.hidden = false;
         const status = document.createElement("p"); status.textContent = "Loading PDF…"; viewContent.append(status);
@@ -654,7 +671,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 pageLabel.textContent=`Page ${n} of ${pdf.numPages}`;previous.disabled=n<=1;next.disabled=n>=pdf.numPages;
             }
             if(editable && viewActions){
-                const makeFile=async()=>{const blob=await exportAnsweredPdf(pdf,answers);if(blob.size>10*1024*1024)throw new Error("Completed PDF exceeds the 10 MiB upload limit.");return new File([blob],title.replace(/\.(html?|pdf)$/i, "") + ".pdf",{type:"application/pdf"});};
+                const makeFile=async()=>{const blob=await exportAnsweredPdf(pdf,answers);if(blob.size>10*1024*1024)throw new Error("Completed PDF exceeds the 10 MiB upload limit.");return new File([blob],title,{type:"application/pdf"});};
                 const save=createButton("Download completed PDF",async()=>{if(busy)return;busy=true;save.disabled=true;try{const file=await makeFile();const u=URL.createObjectURL(file);const a=document.createElement("a");a.href=u;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),60000);}catch(e){showError(e);}finally{busy=false;save.disabled=false;}});
                 const send=createButton("Send completed script",async()=>{if(busy)return;busy=true;send.disabled=true;save.disabled=true;try{
                     const file=await makeFile(), form=new FormData();form.set("action","upload");form.set("type","marked");form.set("targets",delivery.reference);form.append("files",file,file.name);
@@ -693,6 +710,41 @@ document.addEventListener("DOMContentLoaded", async () => {
     // ----------------------------------------
     // BUCKET SELECTION
     // ----------------------------------------
+
+    async function downloadSelected(direction, button, status) {
+        const selected = getSelections(direction);
+        if (!selected.length) { status.textContent = "Select at least one document first."; return; }
+        button.disabled = true;
+        let downloaded = 0, skipped = 0, failed = 0;
+        try {
+            for (const input of selected) {
+                const card = input.closest("article");
+                const info = card && documentDownloadInfo.get(card);
+                if (!info || !/\.(pdf|xlsx?)$/i.test(info.filename)) { skipped++; continue; }
+                try {
+                    status.textContent = `Preparing ${displayName(info.filename)}…`;
+                    const result = await documentRequest("download", { document_id: info.id });
+                    if (!result.url) throw new Error("No download link was returned.");
+                    const response = await fetch(result.url, {credentials:"omit"});
+                    if (!response.ok) throw new Error("Download failed.");
+                    const url = URL.createObjectURL(await response.blob());
+                    const link = document.createElement("a"); link.href = url; link.download = info.filename;
+                    document.body.appendChild(link); link.click(); link.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 60000); downloaded++;
+                } catch { failed++; }
+            }
+            status.textContent = `${downloaded} download(s) requested; ${skipped} unsupported skipped; ${failed} failed.`;
+        } finally { button.disabled = false; }
+    }
+    const documentDownloadInfo = new WeakMap();
+    for (const direction of ["incoming", "outgoing"]) {
+        const container = direction === "incoming" ? incoming : outgoing;
+        const toolbar = container?.previousElementSibling;
+        if (!toolbar) continue;
+        const status = document.createElement("p"); status.setAttribute("role", "status"); status.className = "muted";
+        const button = createButton("Download Selected", () => downloadSelected(direction, button, status));
+        toolbar.appendChild(button); toolbar.insertAdjacentElement("afterend", status);
+    }
 
     function getSelections(direction) {
         const container =
@@ -859,6 +911,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         const card = document.createElement("article");
         card.className = "document-card";
+        documentDownloadInfo.set(card, { id: item.document_id, filename: doc.original_filename || "" });
 
         const selectionLabel = document.createElement("label");
         selectionLabel.className = "check";
@@ -879,7 +932,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         );
 
         const heading = document.createElement("h3");
-        heading.textContent = (doc.original_filename || "Document").replace(/\.(xlsx|html?|pdf)$/i, "");
+        heading.textContent = displayName(doc.original_filename);
 
         const details = document.createElement("p");
 
@@ -915,37 +968,14 @@ document.addEventListener("DOMContentLoaded", async () => {
                 showError(error);
             }
         }));
-        // Download only selected PDF and Excel documents. HTML remains view-only.
-        const filename = doc.original_filename || "";
-        if (/\.(pdf|xlsx)$/i.test(filename)) {
-            const feedback = document.createElement("p");
-            feedback.className = "document-action-message";
-            feedback.setAttribute("role", "status");
-            const download = createButton("Download", async () => {
-                if (!selection.checked) {
-                    feedback.textContent = "Select this document before downloading.";
-                    return;
-                }
-                download.disabled = true;
-                feedback.textContent = "Preparing download…";
-                try {
-                    const result = await documentRequest("download", { document_id: item.document_id });
-                    if (!result.url) throw new Error("No download link was returned.");
-                    const response = await fetch(result.url);
-                    if (!response.ok) throw new Error("Download failed. Please try again.");
-                    const blob = await response.blob();
-                    const url = URL.createObjectURL(blob);
-                    const link = document.createElement("a");
-                    link.href = url; link.download = filename;
-                    document.body.appendChild(link); link.click(); link.remove();
-                    setTimeout(() => URL.revokeObjectURL(url), 60000);
-                    feedback.textContent = "Download started.";
-                } catch (error) {
-                    feedback.textContent = error.message || "Download failed. Please try again.";
-                } finally { download.disabled = false; }
-            });
-            card.append(download, feedback);
-        }
+        // Downloads are performed only through the checked-selection toolbar.
+        const localStatus = document.createElement("p");
+        localStatus.className = "muted";
+        localStatus.setAttribute("role", "status");
+        card.appendChild(localStatus);
+        selection.addEventListener("change", () => {
+            localStatus.textContent = selection.checked ? "Selected for download or other actions." : "";
+        });
 
         // Mark incoming document as received
 
